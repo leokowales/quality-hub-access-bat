@@ -4,6 +4,7 @@ A descoberta cobre os projetos das Histórias conhecidas, não todos os projetos
 A integridade global da rastreabilidade não é certificada por este módulo.
 """
 from __future__ import annotations
+from app.core.integration_profile import active_profile, mapped_catalog_fields, issue_jql, test_property, relation_allowed, configured_coverage
 
 from collections import defaultdict
 from typing import Any
@@ -15,7 +16,7 @@ from fastapi import HTTPException
 from app.core.credentials import obter_credenciais_jira
 from app.services.extraction import (
     TIPOS_HISTORIA, TIPOS_TP, _classificar_revisao,
-    _formatar_issue, _referencias_resumo,
+    _formatar_issue, _referencias_resumo, _tipo,
 )
 from app.services.issue_lookup import consultar_demanda_jira_service
 from app.services.jira_fields import campos_adicionais
@@ -103,6 +104,8 @@ def identificar_impactos_qa(
     }
 
 def reconstruir_vinculos_snapshot(demandas: list[dict]) -> dict[str, list[dict]]:
+    if not active_profile()['legacy']:
+        return configured_coverage(demandas)
     por_chave = {item['key']: item for item in demandas}
     if len(por_chave) != len(demandas):
         raise ValueError('Snapshot com chaves duplicadas.')
@@ -146,13 +149,14 @@ def reconstruir_vinculos_snapshot(demandas: list[dict]) -> dict[str, list[dict]]
     return resultado
 
 def _referencia_historia(tp: dict, historias: set[str]) -> bool:
-    if tp.get('parent_key') in historias:
+    if tp.get('parent_key') in historias and (active_profile()['legacy'] or relation_allowed(tp.get('issue_type'), 'parent', 'ancestral', target_name='História', meaning='coverage')):
         return True
     if _referencias_resumo(tp.get('summary') or '') & historias:
         return True
     return any(
         isinstance(r, dict) and r.get('tipo') != 'parent'
         and r.get('destino') in historias
+        and (active_profile()['legacy'] or relation_allowed(tp.get('issue_type'), r.get('tipo'), r.get('direcao'), target_name='História', meaning='coverage'))
         for r in tp.get('relationships') or []
     )
 
@@ -190,8 +194,8 @@ async def descobrir_tps_externos(demandas_por_chave: dict[str, dict]) -> dict:
     try:
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
             campos = await get(client, '/rest/api/3/field')
-            sprint_fields = [c for c in campos if c.get('name', '').strip().casefold() == 'sprint']
-            quarter_fields = [c for c in campos if c.get('name', '').strip().casefold() in ('quarter', 'trimestre')]
+            sprint_fields = mapped_catalog_fields(campos, 'sprint')
+            quarter_fields = mapped_catalog_fields(campos, 'quarter')
             solicitados = list(dict.fromkeys([
                 'summary', 'status', 'issuetype', 'priority', 'assignee',
                 'created', 'updated', 'parent', 'issuelinks',
@@ -205,9 +209,9 @@ async def descobrir_tps_externos(demandas_por_chave: dict[str, dict]) -> dict:
                 tokens_vistos = set()
                 while True:
                     params = {
-                        'jql': f'project = "{projeto}" AND issuetype = "AssertThat Test Plan" ORDER BY key ASC',
+                        'jql': f'project = "{projeto}" AND {issue_jql("test_plan")} ORDER BY key ASC',
                         'fields': ','.join(solicitados),
-                        'properties': 'assertthat-scenarios',
+                        'properties': test_property(),
                         'maxResults': 100,
                     }
                     if pagina_token:
@@ -218,7 +222,9 @@ async def descobrir_tps_externos(demandas_por_chave: dict[str, dict]) -> dict:
                         raise HTTPException(status_code=502, detail='Jira retornou página de Test Plans inválida.')
                     for issue in issues:
                         examinados += 1
-                        tipo = str(((issue.get('fields') or {}).get('issuetype') or {}).get('name') or '').strip().casefold()
+                        if not active_profile()['legacy'] and examinados > active_profile()['max_issues']:
+                            raise HTTPException(422, 'A busca de cobertura excedeu o limite configurado; snapshot preservado.')
+                        tipo = _tipo(issue)
                         if tipo not in TIPOS_TP:
                             continue
                         tp = _formatar_issue(issue, url, sprint_fields, quarter_fields)

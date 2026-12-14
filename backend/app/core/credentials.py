@@ -1,12 +1,23 @@
 
 import json
+import hashlib
 
 import keyring
 from fastapi import HTTPException
+from app.core.client_context import client_id, DEFAULT_CLIENT_ID
 
 
 JIRA_CREDENTIALS_SERVICE = "QualityHub"
 JIRA_CREDENTIALS_KEY = "jira_connection"
+
+
+def _credential_key():
+    identity = client_id()
+    if identity == DEFAULT_CLIENT_ID:
+        return JIRA_CREDENTIALS_KEY
+    from app.core import database
+    installation = hashlib.sha256(str(database.DATABASE_PATH.resolve()).encode('utf-8')).hexdigest()[:20]
+    return f'{JIRA_CREDENTIALS_KEY}:{installation}:{identity}'
 
 
 def salvar_credenciais_jira(url: str, email: str, token: str):
@@ -18,7 +29,7 @@ def salvar_credenciais_jira(url: str, email: str, token: str):
 
     keyring.set_password(
         JIRA_CREDENTIALS_SERVICE,
-        JIRA_CREDENTIALS_KEY,
+        _credential_key(),
         json.dumps(credenciais),
     )
 
@@ -26,13 +37,13 @@ def salvar_credenciais_jira(url: str, email: str, token: str):
 def obter_credenciais_jira():
     salvo = keyring.get_password(
         JIRA_CREDENTIALS_SERVICE,
-        JIRA_CREDENTIALS_KEY,
+        _credential_key(),
     )
 
     if not salvo:
         raise HTTPException(
             status_code=409,
-            detail="Conecte-se ao Jira pela tela de configuração inicial.",
+            detail="Configure a conexão Jira deste cliente em Configurações > Integrações.",
         )
 
     try:
@@ -63,8 +74,8 @@ def resumo_conexao_jira():
 
 def desconectar_jira():
     try:
-        if keyring.get_password(JIRA_CREDENTIALS_SERVICE, JIRA_CREDENTIALS_KEY) is not None:
-            keyring.delete_password(JIRA_CREDENTIALS_SERVICE, JIRA_CREDENTIALS_KEY)
+        if keyring.get_password(JIRA_CREDENTIALS_SERVICE, _credential_key()) is not None:
+            keyring.delete_password(JIRA_CREDENTIALS_SERVICE, _credential_key())
     except Exception:
         raise HTTPException(503, 'Não foi possível remover a conexão do cofre local.')
     return {"configurada": False, "url": None, "email": None}

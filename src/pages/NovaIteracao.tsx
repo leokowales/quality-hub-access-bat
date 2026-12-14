@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { API_URL, apiFetch } from '../services/api'
+import { listarPadroesTrabalho } from '../services/perfilIntegracao'
+import { useConsultaRecurso } from '../services/useConsultaRecurso'
 import {
   ArrowLeft,
   House,
@@ -106,7 +108,7 @@ export type Demanda = {
   id: string
   key: string
   summary: string
-  issue_type: string
+  source_issue_type?: string | null; issue_type: string
   status: string | null
   parent_key: string | null
   scope: 'direct' | 'traceability' | 'manual_lookup'
@@ -296,11 +298,13 @@ type DemandaManual = Demanda & {
 
 function ConsultaManualJira({
   extracao,
+  configuracao,
   adicionadas,
   setAdicionadas,
   onRemover,
 }: {
   extracao: Extracao
+  configuracao?: number
   adicionadas: Record<string, DemandaManual>
   setAdicionadas: React.Dispatch<
     React.SetStateAction<Record<string, DemandaManual>>
@@ -632,7 +636,7 @@ function ConsultaManualJira({
             <div className="iteracao-lookup-content">
               <div className="iteracao-tree-heading">
                 <strong>{issue.key}</strong>
-                <span className="iteracao-tree-type">{issue.issue_type}</span>
+                <span className="iteracao-tree-type">{issue.source_issue_type ?? issue.issue_type}</span>
                 <span className="iteracao-lookup-status">
                   {issue.status || 'Sem status'}
                 </span>
@@ -706,7 +710,7 @@ function ConsultaManualJira({
         {
           method: 'POST',
           signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(configuracao ? { 'X-QualityHub-Configuracao': String(configuracao) } : {}) },
           body: JSON.stringify({ issue_key: key }),
         }
       )
@@ -1001,10 +1005,12 @@ function ConsultaManualJira({
 
 function RevisaoExtracao({
   extracao,
+  configuracao,
   onFinalizar,
   salvando = false,
 }: {
   extracao: Extracao
+  configuracao?: number
   onFinalizar: (
     demandas: Demanda[],
     demandasExcluidas: string[],
@@ -1248,7 +1254,7 @@ function RevisaoExtracao({
           >
             <div className="iteracao-tree-heading">
               <strong>{issue.key}</strong>
-              <span className="iteracao-tree-type">{issue.issue_type}</span>
+              <span className="iteracao-tree-type">{issue.source_issue_type ?? issue.issue_type}</span>
             </div>
 
             <span className="iteracao-tree-summary">
@@ -1435,7 +1441,7 @@ function RevisaoExtracao({
               <div className="iteracao-detail-title">
                 <h3>{demandaSelecionada.key}</h3>
                 <span className="iteracao-detail-type">
-                  {demandaSelecionada.issue_type}
+                  {demandaSelecionada.source_issue_type ?? demandaSelecionada.issue_type}
                 </span>
               </div>
               <p>{demandaSelecionada.summary}</p>
@@ -1568,6 +1574,7 @@ function RevisaoExtracao({
 
       <ConsultaManualJira
         extracao={extracao}
+        configuracao={configuracao}
         adicionadas={adicionadas}
         setAdicionadas={setAdicionadas}
         onRemover={setConfirmacao}
@@ -1636,6 +1643,9 @@ function calcularInicio(fim: string): string {
 }
 
 function NovaIteracao({onVoltar, onAbrirRevisaoDados}: NovaIteracaoProps) {
+  const padroes = useConsultaRecurso('configuracoes-trabalho-nova', listarPadroesTrabalho)
+  const [padraoId, setPadraoId] = useState('initial')
+  const configuracao = padroes.dados?.find(item => item.id === padraoId)
   const [salvandoIteracao, setSalvandoIteracao] = useState(false)
   const salvandoRef = useRef(false)
 
@@ -1645,7 +1655,7 @@ function NovaIteracao({onVoltar, onAbrirRevisaoDados}: NovaIteracaoProps) {
   ) {
     if (salvandoRef.current) return
 
-    if (!projeto || !time || !extracao) {
+    if (!projeto || !time || !extracao || !configuracao) {
       alert('Dados da iteração incompletos.')
       return
     }
@@ -1678,7 +1688,7 @@ function NovaIteracao({onVoltar, onAbrirRevisaoDados}: NovaIteracaoProps) {
         demandas_excluidas: demandasExcluidas,
         contexto,
         rastreabilidade: extracao.traceability,
-      })
+      }, configuracao.version)
 
       onAbrirRevisaoDados()
     } catch (erro) {
@@ -1795,7 +1805,7 @@ const [inicio, setInicio] = useState(() => calcularInicio(fim))
   }
 
   async function carregarFiltros() {
-    if (carregando || consultaFiltrosRef.current || !projeto || !time || !inicio || !fim) return
+    if (!configuracao || carregando || consultaFiltrosRef.current || !projeto || !time || !inicio || !fim) return
     if (inicio > fim) {
       setErro('A data inicial não pode ser posterior à data final.')
       return
@@ -1812,7 +1822,7 @@ const [inicio, setInicio] = useState(() => calcularInicio(fim))
         {
           method: 'POST',
           signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-QualityHub-Configuracao': String(configuracao.version) },
           body: JSON.stringify({
             project_key: projeto.chave,
             team_name: time.nome,
@@ -1853,7 +1863,7 @@ const [inicio, setInicio] = useState(() => calcularInicio(fim))
   }
 
   async function iniciarExtracao() {
-    if (!projeto || !time || !filtros || extraindo || extracaoControllerRef.current) return
+    if (!configuracao || !projeto || !time || !filtros || extraindo || extracaoControllerRef.current) return
 
 
     const controller = new AbortController()
@@ -1868,7 +1878,7 @@ const [inicio, setInicio] = useState(() => calcularInicio(fim))
         {
           method: 'POST',
           signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-QualityHub-Configuracao': String(configuracao.version) },
           body: JSON.stringify({
             project_key: projeto.chave,
             team_name: time.nome,
@@ -2002,6 +2012,13 @@ const [inicio, setInicio] = useState(() => calcularInicio(fim))
           </div>
 
           <div className="iteracao-fields">
+            <label>Configuração de trabalho
+              <select value={padraoId} disabled={carregando || extraindo || salvandoIteracao || padroes.status !== 'sucesso'} onChange={event => { cancelarExtracao(); consultaFiltrosRef.current?.abort(); setPadraoId(event.target.value); limparConsulta() }}>
+                {padroes.dados?.map(item => <option key={item.id} value={item.id}>{item.name} · versão {item.revision}</option>)}
+              </select>
+              <small>A configuração escolhida ficará vinculada a este acompanhamento.</small>
+              {padroes.status === 'erro' && <span role="alert">{padroes.erro}<button type="button" onClick={padroes.tentarNovamente}>Tentar novamente</button></span>}
+            </label>
             <label>
               Projeto
               {projetos.length > 1 ? (
@@ -2231,6 +2248,7 @@ const [inicio, setInicio] = useState(() => calcularInicio(fim))
         {extracao && (
           <RevisaoExtracao
             extracao={extracao}
+            configuracao={configuracao?.version}
             onFinalizar={finalizarIteracao}
             salvando={salvandoIteracao}
           />

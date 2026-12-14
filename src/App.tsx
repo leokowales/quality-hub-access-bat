@@ -9,6 +9,8 @@ import Configuracoes from './pages/Configuracoes'
 import type { SecaoConfiguracoes } from './pages/Configuracoes'
 import { useAtualizacoes } from './services/useAtualizacoes'
 import { consultarSituacaoAcesso } from './services/situacaoAcesso'
+import AreaClientes from './components/AreaClientes'
+import EntradaGestor from './components/EntradaGestor'
 
 type Tela =
   | 'login'
@@ -66,14 +68,28 @@ function App() {
   const [chaveCentralRevisao, setChaveCentralRevisao] = useState(0)
   const [tema, setTema] = useState<Tema>(obterTemaInicial)
   const [verificandoSessao, setVerificandoSessao] = useState(possuiSessao)
+  const [perfilAcesso, setPerfilAcesso] = useState<'qa' | 'gestor' | null>(null)
+  const [novoGestor, setNovoGestor] = useState(false)
   const [saindo, setSaindo] = useState(false)
   const [erroSaida, setErroSaida] = useState<string | null>(null)
   const [mensagemAutorizacao, setMensagemAutorizacao] = useState<string | null>(null)
 
   useEffect(() => {
+    function trocarCliente() {
+      setNovoGestor(false)
+      setSecao('inicio')
+      setTela('inicio')
+      setChaveCentralRevisao(chave => chave + 1)
+    }
+    window.addEventListener('quality-hub-cliente-alterado', trocarCliente)
+    return () => window.removeEventListener('quality-hub-cliente-alterado', trocarCliente)
+  }, [])
+
+  useEffect(() => {
     localStorage.removeItem('quality-hub-sessao-provisoria')
     let cancelado = false
     function invalidar() {
+      setPerfilAcesso(null)
       setTela('login')
       setSecao('inicio')
       setMensagemAutorizacao('Sua sessão foi encerrada. Entre novamente para continuar.')
@@ -81,8 +97,13 @@ function App() {
     window.addEventListener('quality-hub-sessao-invalidada', invalidar)
     if (possuiSessao()) {
       apiFetch(`${API_URL}/authorization/session`)
-        .then(response => { if (!response.ok && !cancelado) setTela('login') })
-        .catch(() => { if (!cancelado) setTela('login') })
+        .then(async response => {
+          if (!response.ok) throw new Error('Sessão inválida.')
+          const sessao = await response.json()
+          if (sessao.profile !== 'qa' && sessao.profile !== 'gestor') throw new Error('Perfil inválido.')
+          if (!cancelado) setPerfilAcesso(sessao.profile)
+        })
+        .catch(() => { if (!cancelado) { limparSessao(); setPerfilAcesso(null); setTela('login') } })
         .finally(() => { if (!cancelado) setVerificandoSessao(false) })
     }
     return () => {
@@ -199,6 +220,7 @@ function App() {
     }
     localStorage.removeItem(CHAVE_TELA)
     localStorage.removeItem(CHAVE_SECAO)
+    setPerfilAcesso(null)
 
     setSecao('inicio')
     setErroConfiguracao(null)
@@ -228,11 +250,13 @@ function App() {
         )
       }
       const sessao = await acesso.json()
+      if (sessao.profile !== 'qa' && sessao.profile !== 'gestor') throw new Error('Perfil de acesso inválido.')
       salvarSessao(sessao.access_token)
       const situacao = await consultarSituacaoAcesso()
       if (!situacao.valid) throw new Error(situacao.detail || 'A autorização não está válida.')
       setEmailAutorizado(situacao.email ?? '')
       setPrimeiroAcesso(false)
+      setPerfilAcesso(sessao.profile)
       localStorage.setItem(CHAVE_TELA, 'inicio')
       localStorage.setItem(CHAVE_SECAO, 'inicio')
       setSecao('inicio')
@@ -254,9 +278,29 @@ function App() {
 
   if (erroSaida) return <main><p role="alert">{erroSaida}</p><button type="button" disabled={saindo} onClick={() => void sairDoQualityHub()}>Tentar sair novamente</button><button type="button" onClick={() => setErroSaida(null)}>Voltar ao QualityHub</button></main>
 
+  if (tela !== 'login' && perfilAcesso === 'gestor') {
+    const secaoGestor = secao === 'projetos' || secao === 'central-revisao' ? secao : 'inicio'
+    return <AreaClientes><MeuQualityHub experiencia="gestor"
+      onSair={sairDoQualityHub} tema={tema} onAlterarTema={setTema}
+      secao={secaoGestor} onMudarSecao={novaSecao => {
+        setNovoGestor(false)
+        if (novaSecao === 'projetos') setSecaoConfiguracoes('perfil')
+        setSecao(novaSecao)
+      }} onAbrirAtualizacoes={abrirAtualizacoes}
+      exibindoAtualizacoes={secaoGestor === 'projetos' && secaoConfiguracoes === 'atualizacoes'}>
+      {secaoGestor === 'projetos'
+        ? <Configuracoes experiencia="gestor" tema={tema} onAlterarTema={setTema} onInicio={() => setSecao('inicio')} secao={secaoConfiguracoes} onMudarSecao={setSecaoConfiguracoes} />
+        : <EntradaGestor key={secaoGestor} secao={secaoGestor} novo={novoGestor}
+            onNovo={() => { setNovoGestor(true); setSecao('central-revisao') }} onVoltar={() => setNovoGestor(false)}
+            onInicio={() => { setNovoGestor(false); setSecao('inicio') }}
+            onCentral={() => { setNovoGestor(false); setSecao('central-revisao') }}
+            onConfigurar={() => { setNovoGestor(false); setSecaoConfiguracoes('integracoes'); setSecao('projetos') }} />}
+    </MeuQualityHub></AreaClientes>
+  }
+
   if (tela === 'nova-iteracao') {
     return (
-      <MeuQualityHub
+      <AreaClientes><MeuQualityHub
         onAbrirAtualizacoes={abrirAtualizacoes}
         exibindoAtualizacoes={secao === 'projetos' && secaoConfiguracoes === 'atualizacoes'}
         onSair={sairDoQualityHub}
@@ -285,13 +329,13 @@ function App() {
             navegarPara('inicio')
           }}
         />
-      </MeuQualityHub>
+      </MeuQualityHub></AreaClientes>
     )
   }
 
   if (tela === 'inicio') {
     return (
-      <MeuQualityHub
+      <AreaClientes><MeuQualityHub
         onAbrirAtualizacoes={abrirAtualizacoes}
         exibindoAtualizacoes={secao === 'projetos' && secaoConfiguracoes === 'atualizacoes'}
         onSair={sairDoQualityHub}
@@ -312,7 +356,7 @@ function App() {
         {secao === 'central-revisao' && (
           <CentralRevisao key={chaveCentralRevisao} onNovaIteracao={() => navegarPara('nova-iteracao')} />
         )}
-      </MeuQualityHub>
+      </MeuQualityHub></AreaClientes>
     )
   }
 

@@ -11,6 +11,10 @@ from app.services.bug_history import aplicar_memoria
 from app.services.issue_types import tipo_ignorado
 from app.services.jira_pagination import proximo_token_seguro
 from app.services.jira_http import get_jira_com_retry
+from app.core.integration_profile import (active_profile, normalized_type, mapped_fields,
+    mapped_catalog_fields, issue_jql, test_properties, test_metrics, type_mapping, relation_allowed)
+from app.services.test_data import describe_test_data
+from app.core.integration_profile import configured_coverage, ROLE_NAMES, jql_field, rule_engine, scope_policy, role_for_name, collection_limit, ancestor_limit
 TIPOS_HISTORIA = {"história", "historia", "story", "user story"}
 TIPOS_TP = {"assertthat test plan", "test plan", "testplan", "tp"}
 TIPOS_DEFEITO = {"bug", "sub-bug", "sub bug", "subbug"}
@@ -171,15 +175,21 @@ def _nome(campo):
 def _chave(referencia):
     return referencia.get("key") if isinstance(referencia, dict) else None
 def _tipo(issue):
-    fields = issue.get("fields") or {}
-    return (_nome(fields.get("issuetype")) or "").strip().casefold()
+    fields = mapped_fields(issue)
+    item = fields.get('issuetype') or {}
+    return str(normalized_type(_nome(item), item.get('id') if isinstance(item, dict) else None) or '').strip().casefold()
 def _referencias_resumo(resumo):
+    if rule_engine():
+        if not relation_allowed('AssertThat Test Plan', 'summary_qa', 'reference', target_name='Hist\u00f3ria', meaning='coverage'):
+            return set()
+    elif not active_profile()['legacy']:
+        return set()
     return {
         f"{(m.group(1) or m.group(3)).upper()}-{m.group(2) or m.group(4)}"
         for m in PADRAO_QA.finditer(resumo or "")
     }
-def _relacoes(issue):
-    fields = issue.get("fields") or {}
+def _relacoes(issue, *, include_summary=False, configured_only=True):
+    fields = mapped_fields(issue)
     key = issue.get("key")
     if not key:
         return []
@@ -196,6 +206,8 @@ def _relacoes(issue):
         if not isinstance(link, dict):
             continue
         tipo = (link.get("type") or {}).get("name") or "issue_link"
+        if (rule_engine() or not active_profile()['legacy']) and any(rule['link_type'] == str((link.get('type') or {}).get('id')) for rule in active_profile()['relations']):
+            tipo = str(link['type']['id'])
         for campo, direcao in (
             ("outwardIssue", "outward"),
             ("inwardIssue", "inward"),
@@ -208,9 +220,14 @@ def _relacoes(issue):
                     "tipo": tipo,
                     "direcao": direcao,
                 })
+    if include_summary and rule_engine() and role_for_name(_tipo(issue)) == 'test_plan':
+        resultado.extend({'origem': key, 'destino': destino, 'tipo': 'summary_qa', 'direcao': 'reference'} for destino in sorted(_referencias_resumo(fields.get('summary'))))
+    if configured_only and (rule_engine() or not active_profile()['legacy']):
+        source = normalized_type(_nome(fields.get('issuetype')), (fields.get('issuetype') or {}).get('id'))
+        resultado = [relation for relation in resultado if relation_allowed(source, relation['tipo'], relation['direcao'])]
     return resultado
 def _formatar_issue(issue, url, sprint_fields, quarter_fields):
-    fields = issue.get("fields") or {}
+    fields = mapped_fields(issue)
     sprints = {}
     quarters = set()
     for campo in sprint_fields:
@@ -237,7 +254,7 @@ def _formatar_issue(issue, url, sprint_fields, quarter_fields):
         "key": key,
         "summary": fields.get("summary") or "",
         "status": _nome(fields.get("status")),
-        "issue_type": _nome(fields.get("issuetype")),
+        "issue_type": normalized_type(_nome(fields.get("issuetype")), (fields.get('issuetype') or {}).get('id')),
         "priority": _nome(fields.get("priority")),
         "assignee": (
             (fields.get("assignee") or {}).get("displayName")
@@ -248,7 +265,14 @@ def _formatar_issue(issue, url, sprint_fields, quarter_fields):
         "quarters": sorted(quarters),
         "parent_key": _chave(fields.get("parent")),
         "relationships": _relacoes(issue),
-        "assertthat": (issue.get("properties") or {}).get("assertthat-scenarios"),
+        "assertthat": test_metrics(issue),
+        **({'test_data': describe_test_data(issue, active_profile()['test_source'])}
+           if role_for_name(normalized_type(_nome(fields.get('issuetype')), (fields.get('issuetype') or {}).get('id'))) == 'test_plan' else {}),
+        **({} if active_profile()['legacy'] else {
+            'source_issue_type': _nome(fields.get('issuetype')), 'source_issue_type_id': (fields.get('issuetype') or {}).get('id'),
+            'qa_included': bool((type_mapping(_nome(fields.get('issuetype')), (fields.get('issuetype') or {}).get('id')) or {}).get('included')),
+            'integration_version': active_profile()['version'], 'qa_required_fields': active_profile()['required_fields'],
+        }),
         **detalhes_jira(issue),
         "url": f"{url}/browse/{key}" if key else None,
     }
@@ -317,10 +341,13 @@ def _classificar_revisao(demanda, quarters, sprint_ids, vinculo_valido):
         "alerts": alertas,
     }
 def _vinculo_tp_historia(tp, historias):
-    fields = tp.get("fields") or {}
+    if rule_engine():
+        return {rel['destino'] for rel in _relacoes(tp, include_summary=True) if rel['destino'] in historias and relation_allowed(_tipo(tp), rel['tipo'], rel['direcao'], target_name='Hist\u00f3ria', meaning='coverage')}
+    fields = mapped_fields(tp)
     referencias = set()
     parent = _chave(fields.get("parent"))
-    if parent in historias:
+    source = normalized_type(_nome(fields.get('issuetype')), (fields.get('issuetype') or {}).get('id'))
+    if parent in historias and (active_profile()['legacy'] or relation_allowed(source, 'parent', 'ancestral', target_name='História', meaning='coverage')):
         referencias.add(parent)
     referencias.update(
         _referencias_resumo(fields.get("summary")) & historias
@@ -329,10 +356,15 @@ def _vinculo_tp_historia(tp, historias):
         if (
             relacao["tipo"] != "parent"
             and relacao["destino"] in historias
+            and (active_profile()['legacy'] or relation_allowed(source, relacao['tipo'], relacao['direcao'], target_name='História', meaning='coverage'))
         ):
             referencias.add(relacao["destino"])
     return referencias
 def _construir_vinculos_qa(todas):
+    if rule_engine() or not active_profile()['legacy']:
+        result = configured_coverage([{'key': key, 'issue_type': normalized_type(_nome(mapped_fields(issue).get('issuetype')), (mapped_fields(issue).get('issuetype') or {}).get('id')),
+                                      'relationships': _relacoes(issue, include_summary=True)} for key, issue in todas.items()])
+        return result, sum(relation['relationship'] == 'test_plan' for relations in result.values() for relation in relations)
     historias = {
         key for key, issue in todas.items()
         if _tipo(issue) in TIPOS_HISTORIA
@@ -348,7 +380,7 @@ def _construir_vinculos_qa(todas):
         vinculos.setdefault((historia, tp), set()).add(origem)
     for tp_key in sorted(tps):
         tp = todas[tp_key]
-        fields = tp.get("fields") or {}
+        fields = mapped_fields(tp)
         registrar(
             _chave(fields.get("parent")),
             tp_key,
@@ -462,13 +494,15 @@ async def extrair_demandas_iteracao_service(
             params = {
                 "jql": jql,
                 "fields": campos,
-                "properties": "assertthat-scenarios",
+                "properties": test_properties(),
                 "maxResults": 100,
             }
             if pagina_token:
                 params["nextPageToken"] = pagina_token
             pagina = await get(client, "/rest/api/3/search/jql", params)
             resultados.extend(pagina.get("issues") or [])
+            if collection_limit() is not None and len(resultados) > collection_limit():
+                raise HTTPException(422, 'A consulta excedeu o limite configurado. Reduza o escopo; nenhum snapshot foi aplicado.')
             if pagina.get("isLast") is True:
                 break
             pagina_token = proximo_token_seguro(
@@ -484,31 +518,14 @@ async def extrair_demandas_iteracao_service(
                 client,
                 "/rest/api/3/field",
             )
-            campo_team = next(
-                (
-                    campo
-                    for campo in campos
-                    if campo.get("name", "").strip().casefold() == "team"
-                    and (campo.get("schema") or {}).get("type") == "team"
-                ),
-                None,
-            )
+            campo_team = next(iter(mapped_catalog_fields(campos, 'team')), None)
             if not campo_team:
                 raise HTTPException(
                     status_code=404,
                     detail="Campo Team não encontrado no Jira.",
                 )
-            sprint_fields = [
-                campo
-                for campo in campos
-                if campo.get("name", "").strip().casefold() == "sprint"
-            ]
-            quarter_fields = [
-                campo
-                for campo in campos
-                if campo.get("name", "").strip().casefold()
-                in ("quarter", "trimestre")
-            ]
+            sprint_fields = mapped_catalog_fields(campos, 'sprint')
+            quarter_fields = mapped_catalog_fields(campos, 'quarter')
             campos_solicitados = list(dict.fromkeys([
                 "summary",
                 "status",
@@ -530,18 +547,18 @@ async def extrair_demandas_iteracao_service(
             # Demandas diretas da iteração.
             jql = (
                 f'project = "{project_key}" '
-                'AND issuetype in ("Epic", "História", "AssertThat Test Plan", "Bug", "Sub-Bug") '
+                f'AND {issue_jql()} '
             )
             if sprint_ids:
                 jql += (
-                    "AND Sprint in ("
+                    f"AND {jql_field('sprint', 'Sprint')} in ("
                     + ",".join(sprint_ids)
                     + ") "
                 )
             else:
                 jql += (
-                    f'AND created >= "{start_date.isoformat()}" '
-                    f'AND created < '
+                    f'AND {jql_field("created", "created")} >= "{start_date.isoformat()}" '
+                    f'AND {jql_field("created", "created")} < '
                     f'"{(end_date + timedelta(days=1)).isoformat()}" '
                 )
             iniciais = await buscar_jql(
@@ -551,7 +568,7 @@ async def extrair_demandas_iteracao_service(
             )
             diretas = {}
             for issue in iniciais:
-                fields = issue.get("fields") or {}
+                fields = mapped_fields(issue)
                 teams = [
                     team
                     for team in _valores(fields.get(campo_team["id"]))
@@ -611,6 +628,8 @@ async def extrair_demandas_iteracao_service(
                 if key in todas:
                     motivos.setdefault(key, set()).add(motivo)
                     return False
+                if collection_limit() is not None and len(todas) >= collection_limit():
+                    raise HTTPException(422, 'A expansão excedeu o limite configurado. Reduza o escopo.')
                 todas[key] = issue
                 motivos[key] = {motivo}
                 return True
@@ -625,7 +644,7 @@ async def extrair_demandas_iteracao_service(
                 issue = await get(
                     client,
                     f"/rest/api/3/issue/{key}",
-                    {"fields": campos_param, "properties": "assertthat-scenarios"},
+                    {"fields": campos_param, "properties": test_properties()},
                     permitir_ausente=True,
                 )
                 if issue is None:
@@ -635,24 +654,33 @@ async def extrair_demandas_iteracao_service(
             # Escopo fechado: somente demandas diretas e contexto comprovado.
             # Nunca expandir descendentes de Epic ou de História apenas por parent.
             async def recuperar_ancestrais(chaves):
-                fila = deque(chaves)
+                fila = deque((key, 0) for key in chaves)
                 visitados_ancestrais = set()
                 while fila:
-                    key = fila.popleft()
+                    key, depth = fila.popleft()
                     if key in visitados_ancestrais or key not in todas:
                         continue
                     visitados_ancestrais.add(key)
                     issue = todas[key]
-                    if _tipo(issue) in TIPOS_EPIC:
+                    if (rule_engine() and role_for_name(_tipo(issue)) in scope_policy()['stop_at_roles']) or (not rule_engine() and active_profile()['legacy'] and _tipo(issue) in TIPOS_EPIC):
                         continue
-                    parent = _chave((issue.get("fields") or {}).get("parent"))
+                    parent = _chave(mapped_fields(issue).get('parent'))
+                    if rule_engine() or not active_profile()['legacy']:
+                        limit = ancestor_limit()
+                        if parent and limit is not None and depth >= limit:
+                            raise HTTPException(422, 'A hierarquia excedeu o limite configurado de ancestrais.')
+                        if not relation_allowed(normalized_type(_nome(mapped_fields(issue).get('issuetype'))), 'parent', 'ancestral', meaning='hierarchy'):
+                            continue
                     if not parent or parent == key:
                         continue
                     registrar_origem(parent, key, "ancestor")
                     if parent not in todas:
                         await recuperar(parent, "ancestor")
-                    if parent in todas and _tipo(todas[parent]) in TIPOS_QA:
-                        fila.append(parent)
+                    if parent in todas and (rule_engine() or not active_profile()['legacy']) and not relation_allowed(_tipo(issue), 'parent', 'ancestral', target_name=_tipo(todas[parent]), meaning='hierarchy'):
+                        raise HTTPException(422, 'O tipo do ancestral não corresponde à hierarquia configurada; os dados anteriores foram preservados.')
+                    allowed = TIPOS_QA if active_profile()['legacy'] else TIPOS_QA | {name.casefold() for name in ROLE_NAMES.values()}
+                    if parent in todas and ((rule_engine() and role_for_name(_tipo(todas[parent])) in scope_policy()['ancestor_continue_roles']) or (not rule_engine() and _tipo(todas[parent]) in allowed)):
+                        fila.append((parent, depth + 1))
 
             # Relações laterais permitidas: História <-> TP e vínculos
             # explícitos com defeitos. Um item de rastreabilidade NÃO se
@@ -660,11 +688,14 @@ async def extrair_demandas_iteracao_service(
             async def recuperar_vinculo(origem, destino, tipos_permitidos):
                 if not destino or not PADRAO_KEY.fullmatch(destino):
                     return
-                if not destino.startswith(project_key + "-"):
+                if (not rule_engine() or scope_policy()['same_project_links']) and not destino.startswith(project_key + "-"):
                     return
                 if destino not in todas:
                     await recuperar(destino, "qa_link")
-                if destino in todas and _tipo(todas[destino]) in tipos_permitidos:
+                permitted = destino in todas and _tipo(todas[destino]) in tipos_permitidos
+                if permitted and (rule_engine() or not active_profile()['legacy']):
+                    permitted = any(rel['destino'] == destino and relation_allowed(_tipo(todas[origem]), rel['tipo'], rel['direcao'], target_name=_tipo(todas[destino])) for rel in _relacoes(todas[origem], include_summary=True))
+                if permitted:
                     registrar_origem(destino, origem, "qa_link")
                 elif destino in todas and destino not in diretas:
                     # Não manter um ticket recuperado que não representa
@@ -675,10 +706,10 @@ async def extrair_demandas_iteracao_service(
 
             for key, issue in list(diretas.items()):
                 tipo_origem = _tipo(issue)
-                if tipo_origem not in (TIPOS_HISTORIA | TIPOS_TP | TIPOS_DEFEITO):
+                if not rule_engine() and active_profile()['legacy'] and tipo_origem not in (TIPOS_HISTORIA | TIPOS_TP | TIPOS_DEFEITO):
                     continue
                 for relacao in _relacoes(issue):
-                    if relacao["tipo"] == "parent":
+                    if relacao["tipo"] in ("parent", "summary_qa"):
                         continue
                     destino = relacao["destino"]
                     if tipo_origem in TIPOS_TP:
@@ -687,6 +718,8 @@ async def extrair_demandas_iteracao_service(
                         permitidos = TIPOS_TP | TIPOS_DEFEITO
                     else:
                         permitidos = TIPOS_HISTORIA | TIPOS_TP
+                    if rule_engine() or not active_profile()['legacy']:
+                        permitidos = {name.casefold() for name in ROLE_NAMES.values()}
                     await recuperar_vinculo(key, destino, permitidos)
 
             # TP pode conter referência à US no parent ou no summary,
@@ -696,10 +729,10 @@ async def extrair_demandas_iteracao_service(
                 key for key, issue in diretas.items()
                 if _tipo(issue) in TIPOS_HISTORIA
             }
-            if historias_diretas:
+            if historias_diretas and (not rule_engine() or scope_policy()['discover_test_plans']):
                 jql_tp = (
                     f'project = "{project_key}" '
-                    'AND issuetype = "AssertThat Test Plan" ORDER BY key ASC'
+                    f'AND {issue_jql("test_plan")} ORDER BY key ASC'
                 )
                 for tp in await buscar_jql(client, jql_tp, campos_param):
                     if _tipo(tp) not in TIPOS_TP:
@@ -714,12 +747,12 @@ async def extrair_demandas_iteracao_service(
             # TPs diretos também podem referenciar a US no summary/parent,
             # mesmo que a US esteja fora da sprint.
             for key, issue in list(diretas.items()):
-                if _tipo(issue) not in TIPOS_TP:
+                if _tipo(issue) not in TIPOS_TP or (rule_engine() and not scope_policy()['follow_plan_references']):
                     continue
-                fields = issue.get("fields") or {}
+                fields = mapped_fields(issue)
                 candidatas = set(_referencias_resumo(fields.get("summary")))
                 parent = _chave(fields.get("parent"))
-                if parent:
+                if parent and (not rule_engine() or relation_allowed(_tipo(issue), 'parent', 'ancestral', target_name='Hist\u00f3ria', meaning='coverage')):
                     candidatas.add(parent)
                 for candidata in candidatas:
                     await recuperar_vinculo(key, candidata, TIPOS_HISTORIA)
@@ -772,7 +805,7 @@ async def extrair_demandas_iteracao_service(
 
             # Reconstrução lógica História <-> Test Plan.
             todas = {key: issue for key, issue in todas.items()
-                     if not tipo_ignorado(((issue.get('fields') or {}).get('issuetype') or {}).get('name'))}
+                     if not tipo_ignorado(((mapped_fields(issue)).get('issuetype') or {}).get('name'), ((mapped_fields(issue)).get('issuetype') or {}).get('id'))}
             diretas = {key: issue for key, issue in diretas.items() if key in todas}
             qa_por_issue, total_vinculos_qa = (
                 _construir_vinculos_qa(todas)

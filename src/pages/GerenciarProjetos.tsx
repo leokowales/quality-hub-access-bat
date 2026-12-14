@@ -26,7 +26,7 @@ async function consultarConfiguracao() {
   return requisitar<Configuracao>('/configuration')
 }
 
-export default function GerenciarProjetos({ secao = 'projetos' }: { secao?: 'projetos' | 'times' | 'pessoas' }) {
+export default function GerenciarProjetos({ secao = 'projetos', experiencia = 'qa' }: { secao?: 'projetos' | 'times' | 'pessoas'; experiencia?: 'qa' | 'gestor' }) {
   const [configAtualizada, setConfigAtualizada] = useState<Configuracao | null>(null)
   const [chave, setChave] = useState('')
   const [projetoId, setProjetoId] = useState('')
@@ -47,7 +47,7 @@ export default function GerenciarProjetos({ secao = 'projetos' }: { secao?: 'pro
   const projeto = config?.projetos.find(p => String(p.id) === projetoId)
   const timesProjeto = config?.times.filter(t => t.projetosIds.includes(Number(projetoId))) ?? []
   const time = timesProjeto.find(t => String(t.id) === timeId)
-  const configuracao = config ? avaliarConfiguracao(config) : null
+  const configuracao = experiencia === 'qa' && config ? avaliarConfiguracao(config) : null
 
   async function executar(operacao: () => Promise<void>) {
     setOcupado(true); setErro(''); setMensagem(''); setSecaoMensagem(secao)
@@ -141,7 +141,9 @@ export default function GerenciarProjetos({ secao = 'projetos' }: { secao?: 'pro
   const pessoasTime = config?.pessoas.filter(p => p.timesIds.includes(Number(timeId))) ?? []
   const descricoes = { projetos: 'Cadastre projetos com acesso validado no Jira.', times: 'Vincule times aos projetos cadastrados.', pessoas: 'Vincule as pessoas do Jira aos seus times.' }
   return <div className="qh-settings-registry">
-    <header className="qh-settings-content-heading"><h2>{titulos[secao]}</h2><p>{descricoes[secao]}</p></header>
+    <header className="qh-settings-content-heading"><h2>{titulos[secao]}</h2><p>{descricoes[secao]}</p>
+      {experiencia === 'gestor' && <p>Estes cadastros são usados no acompanhamento por time. Para buscar por demanda, não é necessário cadastrar projetos, times/squads ou pessoas e funções.</p>}
+    </header>
     {!config && <EstadoConsulta
       consulta={consultaConfiguracao}
       titulo="configuração de projetos"

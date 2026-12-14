@@ -128,6 +128,10 @@ class Win32:
         self.u.IsWindowVisible.restype = w.BOOL
         self.u.IsWindow.argtypes = [w.HWND]
         self.u.IsWindow.restype = w.BOOL
+        self.u.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+        self.u.GetClassNameW.restype = ctypes.c_int
+        self.u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+        self.u.GetWindowTextW.restype = ctypes.c_int
         self.u.PostMessageW.argtypes = [w.HWND, w.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
         self.u.PostMessageW.restype = w.BOOL
         self.u.LoadImageW.argtypes = [w.HINSTANCE, w.LPCWSTR, w.UINT, ctypes.c_int, ctypes.c_int, w.UINT]
@@ -229,6 +233,7 @@ class Win32:
         return Managed(info.pid, info.process, console)
 
     def windows(self, job):
+        """Return loaded app windows, excluding overlays and Chrome startup windows."""
         found = []
         callback_type = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, ctypes.c_ssize_t)
         def callback(window, _):
@@ -239,7 +244,15 @@ class Win32:
                 try:
                     belongs = w.BOOL()
                     if self.k.IsProcessInJob(process, job, ctypes.byref(belongs)) and belongs.value and self.u.IsWindowVisible(window):
-                        found.append(window)
+                        name = ctypes.create_unicode_buffer(256)
+                        self.u.GetClassNameW(window, name, len(name))
+                        if name.value == 'Chrome_WidgetWin_1':
+                            title = ctypes.create_unicode_buffer(512)
+                            self.u.GetWindowTextW(window, title, len(title))
+                            # Chrome can replace its initial URL-titled HWND when
+                            # the app page loads. Track the loaded QualityHub page.
+                            if 'qualityhub' in re.sub(r'[^a-z0-9]', '', title.value.lower()):
+                                found.append(window)
                 finally:
                     self.close(process)
             return True
@@ -250,17 +263,24 @@ class Win32:
 
     def interrupt(self, pid: int):
         # Each service has its own hidden console. No signal reaches the user's terminals.
+        # CREATE_NO_WINDOW is not sufficient with the Windows venv redirector:
+        # the supervisor may already have a console, making AttachConsole fail
+        # with ERROR_ACCESS_DENIED. Detach before attaching to the owned service.
+        self.k.FreeConsole()
         if not self.k.AttachConsole(pid):
+            logging.warning('Não foi possível conectar ao console do serviço gerenciado %s (Windows %s).',
+                            pid, ctypes.get_last_error())
             return
         callback_type = ctypes.WINFUNCTYPE(w.BOOL, w.DWORD)
         ignore = callback_type(lambda _: True)
         self.k.SetConsoleCtrlHandler.argtypes = [callback_type, w.BOOL]
         self.k.SetConsoleCtrlHandler.restype = w.BOOL
         try:
-            self.k.SetConsoleCtrlHandler(ignore, True)
-            self.k.GenerateConsoleCtrlEvent(1, 0)  # CTRL_BREAK: uvicorn handles SIGBREAK.
+            self.checked(self.k.SetConsoleCtrlHandler(ignore, True))
+            self.checked(self.k.GenerateConsoleCtrlEvent(1, 0))  # CTRL_BREAK: uvicorn handles SIGBREAK.
             time.sleep(.05)
         finally:
+            self.k.SetConsoleCtrlHandler(ignore, False)
             self.k.FreeConsole()
 
     def set_window_icon(self, window, path: Path):
@@ -467,7 +487,9 @@ def signal_event(native: Win32, name: str):
 
 
 def start():
+    started = time.monotonic()
     config, native = configure(), Win32()
+    logging.info('Configuração do inicializador pronta em %.2fs.', time.monotonic() - started)
     with ControllerLock():
         state = read_state()
         if recognized(native, state) and (state.get('status') == 'stopping' or
@@ -548,6 +570,7 @@ def stop_managed(native: Win32):
 
 
 def supervise(token: str):
+    started = time.monotonic()
     native = Win32()
     job_name, stop_name, open_name = event_names(ROOT, token)
     job = native.create_job(job_name)
@@ -561,6 +584,7 @@ def supervise(token: str):
     error = None
     try:
         config = configure()
+        logging.info('Configuração do supervisor pronta em %.2fs.', time.monotonic() - started)
         state.update(api=config.api, frontend=config.frontend)
         for port in (config.api_port, config.frontend_port):
             if not port_free(port):
@@ -579,6 +603,9 @@ def supervise(token: str):
                 raise LauncherError('Backend ou frontend não ficou disponível em 60 segundos. Consulte logs\\local.')
             time.sleep(.2)
 
+        logging.info('API e interface disponíveis em %.2fs desde o início do supervisor.', time.monotonic() - started)
+        browser_started = time.monotonic()
+
         def browser():
             windows = native.windows(job)
             if windows:
@@ -596,6 +623,8 @@ def supervise(token: str):
                 time.sleep(.2)
 
         app_window = browser()
+        logging.info('Janela do Chrome pronta em %.2fs; inicialização do supervisor em %.2fs.',
+                     time.monotonic() - browser_started, time.monotonic() - started)
         window_icons = native.set_window_icon(app_window, ROOT / 'public/qualityhub.ico')
         state.update(status='running', open_sequence=1, close_behavior='stop', window=app_window)
         write_state(state)

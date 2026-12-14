@@ -1,0 +1,20 @@
+.qh-client-bar, .qh-client-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+.qh-client-bar { margin-bottom: 16px; }
+.qh-client-actions { justify-content: flex-start; }
+.qh-client-selector { display: inline-flex; align-items: center; gap: 10px; color: var(--qh-cockpit-subtext); font-size: 13px; }
+.qh-client-selector select, .qh-client-form input { color: var(--qh-text); background: var(--qh-surface); border: 1px solid var(--qh-border); border-radius: 6px; padding: 9px 12px; font: inherit; }
+.qh-client-selector select { min-width: 144px; max-width: min(260px, 60vw); padding-top: 7px; padding-bottom: 7px; font-size: 12px; }
+.hub-layout .qh-client-selector select:not([multiple]) {
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%239caec8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 18px;
+}
+.qh-settings-heading > .qh-client-selector { margin-left: auto; }
+.qh-client-management { margin-bottom: 20px; padding-bottom: 18px; border-bottom: 1px solid var(--qh-border); }
+.qh-client-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.qh-client-form label { display: grid; gap: 8px; }
+.qh-client-feedback { padding: 24px; }
+.qh-client-selector select:focus-visible, .qh-client-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

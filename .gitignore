@@ -48,3 +48,6 @@ backend/data/access/
 # Pacotes Windows, ferramentas de compilação e testes isolados
 /build/
 /release/
+
+# Capturas temporarias usadas como referencia visual local.
+/modelos/

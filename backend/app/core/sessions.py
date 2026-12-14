@@ -23,10 +23,28 @@ class LocalSession:
     expires: float
 
 
-def require_qa(approval):
-    if approval.profile != 'qa':
-        raise authorization.AuthorizationError('Esta versão permite acesso somente ao perfil QA.')
+def require_supported_profile(approval):
+    if approval.profile not in authorization.VALID_PROFILES:
+        raise authorization.AuthorizationError('Perfil da autorização inválido.')
     return approval
+
+
+def require_profile(session, profile):
+    if session.profile != profile:
+        raise HTTPException(403, 'Seu perfil não permite acessar esta funcionalidade.')
+    return session
+
+
+def require_route_access(session, path):
+    """Acesso gerencial não herda consultas, ações ou exportações QA."""
+    if path == '/management' or path.startswith('/management/'):
+        require_profile(session, 'gestor')
+    elif session.profile == 'gestor':
+        shared = ('/authorization/', '/clients', '/configuration', '/integration-profile', '/local-updates/')
+        connection = {'/jira/connection', '/jira/validate', '/jira/project', '/jira/team', '/jira/people'}
+        if not (any(path == prefix.rstrip('/') or path.startswith(prefix if prefix.endswith('/') else prefix + '/')
+                    for prefix in shared) or path in connection):
+            raise HTTPException(403, 'Seu perfil não permite acessar a operação QA.')
 
 
 def _credentials(user):
@@ -46,7 +64,7 @@ def bearer_token(request: Request):
 
 
 def create_session(approval, user):
-    require_qa(approval)
+    require_supported_profile(approval)
     token = secrets.token_urlsafe(32)
     now = monotonic()
     path = str(database.DATABASE_PATH.resolve())
@@ -76,11 +94,11 @@ def require_session(request: Request):
         revoke_session(token)
         raise HTTPException(401, 'Entre no QualityHub para continuar.')
     try:
-        approval = require_qa(authorization.read_authorization())
+        approval = require_supported_profile(authorization.read_authorization())
     except authorization.AuthorizationError as error:
         revoke_session(token)
         raise HTTPException(403, str(error)) from error
-    with database.conectar_banco() as db:
+    with database.conectar_banco(principal=True) as db:
         user = db.execute('SELECT email,profile,password_hash,password_salt FROM acesso_local WHERE id=1').fetchone()
     if (not user or session.email != approval.email or session.profile != approval.profile
             or user['email'] != session.email or user['profile'] != session.profile

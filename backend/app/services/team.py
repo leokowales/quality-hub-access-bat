@@ -1,3 +1,4 @@
+from app.core.integration_profile import mapped_fields, mapped_catalog_fields, jql_field
 from urllib.parse import urlparse
 import httpx
 from fastapi import HTTPException
@@ -73,15 +74,7 @@ async def discovery_times_jira_service(project_key: str, start_date):
                     detail="Não foi possível consultar os campos do Jira.",
                 )
             campos = fields_response.json()
-            campo_team = next(
-                (
-                    campo
-                    for campo in campos
-                    if campo.get("name", "").strip().casefold() == "team"
-                    and campo.get("schema", {}).get("type") == "team"
-                ),
-                None,
-            )
+            campo_team = next(iter(mapped_catalog_fields(campos, 'team')), None)
             if not campo_team:
                 raise HTTPException(
                     status_code=404,
@@ -97,7 +90,7 @@ async def discovery_times_jira_service(project_key: str, start_date):
                 params = {
                     "jql": (
                         f'project = "{project_key}" '
-                        f'AND created >= "{start_date.isoformat()}" '
+                        f'AND {jql_field("created", "created")} >= "{start_date.isoformat()}" '
                         "ORDER BY key ASC"
                     ),
                     "maxResults": max_results,
@@ -129,7 +122,7 @@ async def discovery_times_jira_service(project_key: str, start_date):
                 resultado = search_response.json()
                 issues = resultado.get("issues", [])
                 for issue in issues:
-                    fields = issue.get("fields", {})
+                    fields = mapped_fields(issue)
                     for field_id in ids_team:
                         valor = fields.get(field_id)
                         if not valor:

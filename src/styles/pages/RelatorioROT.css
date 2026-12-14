@@ -23,7 +23,7 @@
     box-shadow: 0 5px 20px #081b3430
 }
 
-.rot-toolbar div {
+.rot-toolbar > div {
     display: flex;
     gap: 10px;
     flex-wrap: wrap
@@ -44,8 +44,139 @@
     border-color: #607998
 }
 
+.rot-composition {
+    width: min(760px, calc(100% - 32px));
+    margin: 8px auto;
+    padding: 10px 12px;
+    display: grid;
+    gap: 12px;
+    color: #173656;
+    background: #fff;
+    border: 1px solid #cbd9e8;
+    border-radius: 10px;
+    box-shadow: 0 8px 24px #1b39551a;
+}
+
+.rot-composition-heading { padding: 0 2px 7px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #d8e3ef; }
+.rot-composition-heading > span { width: 32px; height: 32px; display: grid; flex: none; place-items: center; color: #237bd7; background: #237bd714; border: 1px solid #cbd9e8; border-radius: 7px; }
+.rot-composition-heading > span > svg { width: 18px; height: 18px; }
+.rot-composition h2 { margin: 0 0 3px; font-size: 13px; line-height: 1.3; }
+.rot-composition p { margin: 0; color: #5d7189; font-size: 11px; line-height: 1.35; }
+.rot-composition-list { display: grid; gap: 0; overflow: hidden; border: 1px solid #d8e3ef; border-radius: 6px; }
+.rot-composition-group { overflow: hidden; border-bottom: 1px solid #d8e3ef; }
+.rot-composition-group:last-child { border-bottom: 0; }
+.rot-composition-group::before { display: none; }
+.rot-composition-row { min-height: 38px; padding: 3px 6px 3px 10px; display: grid; grid-template-columns: minmax(0, 1fr) 26px; align-items: center; gap: 5px; }
+.rot-composition-section { min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 11px; }
+.rot-composition-section > svg { flex: none; color: #64748b; }
+.rot-composition-section > svg { width: 16px; height: 16px; }
+.rot-composition-section strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.rot-composition-row input { accent-color: #237bd7; }
+.rot-composition-row input[type="checkbox"] { width: 14px; height: 14px; flex: none; }
+.rot-composition-indicators, .rot-composition-cards { min-width: 0; grid-column: 1 / -1; grid-row: 2; margin: 0 4px 5px 24px; padding: 4px; display: grid; align-items: center; gap: 2px 8px; background: #f5f9fd; border: 1px solid #d8e3ef; border-radius: 5px; }
+.rot-composition-indicators { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rot-composition-indicators label, .rot-composition-cards label { min-width: 0; min-height: 26px; padding: 3px 6px; display: flex; align-items: center; gap: 6px; font-size: 10px; border-radius: 4px; }
+.rot-composition-indicators label:hover, .rot-composition-cards label:hover { background: #237bd70d; }
+.rot-composition-indicators label span { display: grid; gap: 2px; }
+.rot-composition-indicators label strong { color: inherit; font-size: 10px; }
+.rot-composition-indicators label small { display: none; }
+.rot-composition-indicators input { accent-color: #237bd7; }
+.rot-composition-analysis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rot-composition-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rot-composition-cards label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rot-composition-cards input { accent-color: #237bd7; }
+.rot-composition-toggle { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; color: inherit; background: transparent; border: 0; border-radius: 5px; cursor: pointer; }
+.rot-composition-toggle:hover { background: #237bd714; }
+.rot-composition-toggle > svg { transition: transform .18s ease; }
+.rot-composition-toggle > svg { width: 16px; height: 16px; }
+.rot-composition-group:not(.is-open) .rot-composition-toggle > svg { transform: rotate(-90deg); }
+.rot-overlay[data-theme="dark"] .rot-composition { color: #eaf2fb; background: #102744; border-color: #36516f; }
+.rot-overlay[data-theme="dark"] .rot-composition-heading { border-color: #36516f; }
+.rot-overlay[data-theme="dark"] .rot-composition-heading > span { color: #82b7ee; background: #173352; border-color: #415d7b; }
+.rot-overlay[data-theme="dark"] .rot-composition p { color: #a8bad2; }
+.rot-overlay[data-theme="dark"] .rot-composition-list,
+.rot-overlay[data-theme="dark"] .rot-composition-group { border-color: #36516f; }
+.rot-overlay[data-theme="dark"] .rot-composition-indicators,
+.rot-overlay[data-theme="dark"] .rot-composition-cards { background: #0d213b; border-color: #36516f; }
+.rot-overlay[data-theme="dark"] :is(.rot-composition-indicators label, .rot-composition-cards label) { border-color: #294b69; }
+.rot-overlay[data-theme="dark"] .rot-composition-indicators label small { color: #a8bad2; }
+
 .rot-report {
     background: #06172e;
+}
+
+@media(max-width:1100px) {
+    .rot-composition { width: calc(100% - 20px); }
+    .rot-composition-row { grid-template-columns: minmax(0, 1fr) 26px; }
+    .rot-composition-section { grid-column: 1; }
+    .rot-composition-toggle { grid-column: 2; grid-row: 1; }
+}
+@media(max-width:700px) {
+    .rot-composition-heading { align-items: flex-start; }
+    .rot-composition-indicators, .rot-composition-analysis, .rot-composition-summary { grid-template-columns: 1fr; }
+    .rot-composition-indicators, .rot-composition-analysis, .rot-composition-summary { grid-template-columns: 1fr; margin-left: 18px; }
+}
+
+/* Composition is intentionally a plain checklist opened by the toolbar button. */
+.rot-composition { width: min(520px, calc(100% - 24px)); padding: 10px 12px; gap: 8px; }
+.rot-composition-anchor { position: relative; display: inline-flex; }
+.rot-composition-anchor > .rot-composition {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 20;
+    width: 420px;
+    margin: 0;
+    color: #173656;
+}
+.rot-composition-anchor > .rot-composition::before {
+    content: "";
+    position: absolute;
+    top: -7px;
+    right: 46px;
+    width: 12px;
+    height: 12px;
+    background: inherit;
+    border-top: 1px solid #cbd9e8;
+    border-left: 1px solid #cbd9e8;
+    transform: rotate(45deg);
+}
+.rot-composition-heading { display: block; padding: 0 0 7px; }
+.rot-composition-heading > span { display: none; }
+.rot-composition-list { display: block; border: 1px solid #d8e3ef; border-radius: 6px; }
+.rot-composition-group { padding: 8px 10px; border: 0; border-bottom: 1px solid #d8e3ef; }
+.rot-composition-group:last-child { border-bottom: 0; }
+.rot-composition-section { display: flex; min-height: 24px; align-items: center; gap: 7px; }
+.rot-composition-section > svg { display: none; }
+.rot-composition-section strong { font-size: 11px; }
+.rot-composition-indicators,
+.rot-composition-cards,
+.rot-composition-analysis,
+.rot-composition-summary {
+    grid-column: auto;
+    grid-row: auto;
+    grid-template-columns: 1fr;
+    margin: 5px 0 0 21px;
+    padding: 0;
+    gap: 1px;
+    background: transparent;
+    border: 0;
+}
+.rot-composition-indicators label,
+.rot-composition-cards label { min-height: 24px; padding: 2px 4px; border: 0; }
+.rot-overlay[data-theme="dark"] .rot-composition-list,
+.rot-overlay[data-theme="dark"] .rot-composition-group { border-color: #36516f; }
+.rot-overlay[data-theme="dark"] .rot-composition-indicators,
+.rot-overlay[data-theme="dark"] .rot-composition-cards { background: transparent; border: 0; }
+@media(max-width:700px) {
+    .rot-composition-anchor > .rot-composition {
+        position: fixed;
+        top: 68px;
+        right: 10px;
+        left: 10px;
+        width: auto;
+    }
+    .rot-composition-anchor > .rot-composition::before { display: none; }
 }
 
 .rot-hero {
@@ -2911,6 +3042,104 @@ body.rot-export { margin: 0; background: #eaf0f7; }
     .rot-summary-grid > .rot-rollover { grid-column: 1 / 3; }
     .rot-summary-grid > .rot-governance { grid-column: 3 / 6; }
     .rot-summary-grid > .rot-sprint-summary { grid-column: 6 / -1; }
+
+    .rot-executive-panel .rot-kpis.rot-kpis-personalized {
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    }
+    .rot-executive-panel .rot-kpis.rot-kpis-personalized .rot-kpi-defeitos { grid-column: auto; }
+}
+
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized {
+    grid-template-columns: minmax(0, 3fr) minmax(280px, 1fr);
+    grid-template-areas: none;
+}
+@media (min-width: 1101px) {
+    .rot-executive-panel .rot-main-layout.rot-main-layout-personalized {
+        grid-template-columns: minmax(0, 1fr) var(--rot-sidebar-width);
+    }
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized > .rot-dash-grid {
+    grid-area: auto;
+    grid-column: 1;
+    grid-row: 1;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized > .rot-defect-analysis {
+    grid-area: auto;
+    grid-column: 1;
+    grid-row: 2;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized > .rot-insights-sidebar {
+    grid-area: auto;
+    grid-column: 2;
+    grid-row: 1 / 3;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) > :is(.rot-dash-grid, .rot-insights-sidebar),
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-dash-grid)) > :is(.rot-defect-analysis, .rot-insights-sidebar) {
+    grid-row: 1;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) {
+    align-items: stretch;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) > :is(.rot-dash-grid, .rot-insights-sidebar) {
+    min-height: 310px;
+    height: 310px;
+    box-sizing: border-box;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) > .rot-dash-grid > .rot-dash-card {
+    min-height: 0;
+    height: 310px;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) .rot-dash-evolucao svg {
+    height: 205px;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) > .rot-insights-sidebar {
+    overflow: hidden;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) > .rot-insights-sidebar > [role="tabpanel"] {
+    max-height: none;
+    overflow-y: hidden;
+    padding-right: 0;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) > .rot-insights-sidebar > h3 {
+    margin-bottom: 6px;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) > .rot-insights-sidebar > .rot-insight-tabs {
+    margin-bottom: 6px;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-defect-analysis)) > .rot-insights-sidebar .rot-insight {
+    min-height: 32px;
+    margin-bottom: 3px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-insights-sidebar)),
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-dash-grid)):not(:has(> .rot-defect-analysis)) {
+    grid-template-columns: minmax(0, 1fr);
+}
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-insights-sidebar)) > *,
+.rot-executive-panel .rot-main-layout.rot-main-layout-personalized:not(:has(> .rot-dash-grid)):not(:has(> .rot-defect-analysis)) > .rot-insights-sidebar {
+    grid-column: 1;
+    grid-row: auto;
+}
+.rot-executive-panel .rot-summary-grid.rot-summary-grid-personalized {
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+.rot-executive-panel .rot-summary-grid.rot-summary-grid-personalized > * { grid-column: auto; }
+
+/* Keep personalized analysis and sprint summary on the same executive tracks. */
+@media (min-width: 1180px) {
+    .rot-executive-panel .rot-main-layout.rot-main-layout-personalized:has(> .rot-insights-sidebar):is(:has(> .rot-dash-grid), :has(> .rot-defect-analysis)) {
+        grid-template-columns: subgrid;
+        column-gap: 5px;
+    }
+    .rot-executive-panel .rot-main-layout.rot-main-layout-personalized:has(> .rot-insights-sidebar):is(:has(> .rot-dash-grid), :has(> .rot-defect-analysis)) > .rot-dash-grid,
+    .rot-executive-panel .rot-main-layout.rot-main-layout-personalized:has(> .rot-insights-sidebar):is(:has(> .rot-dash-grid), :has(> .rot-defect-analysis)) > .rot-defect-analysis {
+        grid-column: 1 / 6;
+    }
+    .rot-executive-panel .rot-main-layout.rot-main-layout-personalized:has(> .rot-insights-sidebar):is(:has(> .rot-dash-grid), :has(> .rot-defect-analysis)) > .rot-insights-sidebar {
+        grid-column: 6 / -1;
+    }
 }
 
 /* Grid margins do not collapse: avoid doubling the 6px row spacing. */

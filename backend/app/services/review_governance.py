@@ -1,7 +1,8 @@
 """Decisão automática canônica da revisão; alertas informativos não bloqueiam inclusão."""
 import math
 
-from app.services.issue_types import tipo_ignorado
+from app.services.issue_types import demanda_util
+from app.core.integration_profile import active_profile
 
 
 def vazio(value):
@@ -24,7 +25,7 @@ def contagem(value):
 def alertas_intervencao(demanda):
     tipo = str(demanda.get('issue_type') or '').strip().lower()
     status = str(demanda.get('status') or '').strip().lower()
-    if tipo_ignorado(tipo) or status in {'cancelado', 'cancelada', 'cancelled', 'canceled'}:
+    if not demanda_util(demanda) or status in {'cancelado', 'cancelada', 'cancelled', 'canceled'}:
         return []
     historia = tipo in {'história', 'historia', 'story', 'user story'}
     tp = tipo in {'assertthat test plan', 'test plan', 'testplan', 'tp'}
@@ -58,6 +59,15 @@ def alertas_intervencao(demanda):
     for codigo in (demanda.get('review') or {}).get('alerts') or []:
         if codigo in {'sem_vinculo_com_escopo', 'periodo_explicito_fora_do_escopo'}:
             alertas.append('backend:' + codigo)
+    profile = active_profile()
+    if not profile['legacy']:
+        required = set(profile['required_fields'])
+        alertas = [code for code in alertas if not code.startswith(('campo:', 'jira:')) or
+                   {'zero_cenarios': 'test_scenarios_count'}.get(code.split(':', 1)[1], code.split(':', 1)[1]) in required]
+        for name in required:
+            value = demanda.get({'issuetype': 'issue_type', 'labels': 'categories', 'resolutiondate': 'resolved', 'parent': 'parent_key', 'issuelinks': 'relationships'}.get(name, name)) if name not in campos else campos[name]
+            if name not in {'sprint', 'quarter'} and vazio(value):
+                alertas.append('campo:' + name)
     return sorted(set(alertas))
 
 

@@ -10,13 +10,21 @@ import { consultarConexaoJira, desconectarJira } from '../services/conexaoJira'
 import { useAtualizacoes, VERSAO_ATUAL } from '../services/useAtualizacoes'
 import '../styles/pages/Configuracoes.css'
 import InstalarAtualizacao from '../components/InstalarAtualizacao'
+import GerenciarClientes from '../components/GerenciarClientes'
+import SeletorCliente from '../components/SeletorCliente'
 
 export type SecaoConfiguracoes = 'perfil' | 'aparencia' | 'integracoes' | 'backup' | 'atualizacoes' | 'projetos' | 'times' | 'pessoas'
-type Props = { tema: Tema; onAlterarTema: (tema: Tema) => void; onInicio: () => void; secao: SecaoConfiguracoes; onMudarSecao: (secao: SecaoConfiguracoes) => void }
+type Props = { experiencia?: 'qa' | 'gestor'; tema: Tema; onAlterarTema: (tema: Tema) => void; onInicio: () => void; secao: SecaoConfiguracoes; onMudarSecao: (secao: SecaoConfiguracoes) => void }
 const secoes = [
   { grupo: 'Pessoal', itens: [{ id: 'perfil', nome: 'Meu perfil', icone: UserRound }, { id: 'aparencia', nome: 'Aparência', icone: Monitor }] },
   { grupo: 'Operacional', itens: [{ id: 'integracoes', nome: 'Integrações', icone: Plug }, { id: 'backup', nome: 'Backup', icone: DatabaseBackup }, { id: 'atualizacoes', nome: 'Atualizações', icone: RefreshCw }] },
   { grupo: 'Administração', itens: [{ id: 'projetos', nome: 'Projetos', icone: FolderKanban }, { id: 'times', nome: 'Times / Squads', icone: Users }, { id: 'pessoas', nome: 'Pessoas e funções', icone: UserRound }] },
+] as const
+
+const secoesGestor = [
+  secoes[0],
+  secoes[1],
+  { grupo: 'Busca por time', itens: secoes[2].itens },
 ] as const
 
 function Perfil() {
@@ -52,7 +60,7 @@ function Integracoes() {
   const emailAtual = email ?? consulta.dados?.email ?? ''
   const [ocupado, setOcupado] = useState(false), [erro, setErro] = useState(''), [mensagem, setMensagem] = useState('')
   const desconectar = async () => {
-    if (!window.confirm('Desconectar o Jira desta instalação? Os dados já sincronizados e os históricos serão preservados.')) return
+    if (!window.confirm('Desconectar o Jira deste cliente? Os dados já sincronizados e os históricos serão preservados.')) return
     setOcupado(true); setErro(''); setMensagem('')
     try { await desconectarJira(); setUrl(''); setEmail(''); setToken(''); consulta.tentarNovamente(); setMensagem('Jira desconectado. Os dados locais foram preservados.') }
     catch (falha) { setErro(falha instanceof Error ? falha.message : 'Falha ao desconectar.') }
@@ -85,19 +93,20 @@ function Atualizacoes() {
   </>
 }
 
-export default function Configuracoes({ tema, onAlterarTema, onInicio, secao, onMudarSecao }: Props) {
+export default function Configuracoes({ experiencia = 'qa', tema, onAlterarTema, onInicio, secao, onMudarSecao }: Props) {
   const atualizacoes = useAtualizacoes()
   const cadastro = ['projetos', 'times', 'pessoas'].includes(secao)
+  const categorias = experiencia === 'gestor' ? secoesGestor : secoes
   return <div className="qh-settings"><nav className="qh-settings-breadcrumb" aria-label="Localização"><button type="button" onClick={onInicio} aria-label="Voltar ao Meu Quality Hub"><Home size={15} /></button><ChevronRight size={13} /><span>Configurações</span></nav>
-    <div className="qh-settings-heading"><span><Settings2 size={25} strokeWidth={1.7} /></span><div><h1>Configurações</h1><p>Gerencie seu perfil, preferências e cadastros do QualityHub.</p></div></div>
-    <div className="qh-settings-layout"><nav className="qh-settings-nav" aria-label="Categorias de configurações">{secoes.map(grupo => <section key={grupo.grupo}><h2>{grupo.grupo}</h2>{grupo.itens.map(item => <button key={item.id} type="button" aria-current={secao === item.id ? 'page' : undefined} onClick={() => onMudarSecao(item.id)}><item.icone size={17} strokeWidth={1.8} />{item.nome}{item.id === 'atualizacoes' && atualizacoes.disponivel && <span className="qh-settings-update-badge" aria-label="Nova versão disponível">1</span>}</button>)}</section>)}</nav>
-    <section className="qh-settings-content" aria-label={secoes.map(grupo => grupo.itens.find(item => item.id === secao)?.nome).find(Boolean)}>
+    <div className="qh-settings-heading"><span><Settings2 size={25} strokeWidth={1.7} /></span><div><h1>Configurações</h1><p>Gerencie seu perfil, preferências e cadastros do QualityHub.</p></div>{secao !== 'integracoes' && <SeletorCliente />}</div>
+    <div className="qh-settings-layout"><nav className="qh-settings-nav" aria-label="Categorias de configurações">{categorias.map(grupo => <section key={grupo.grupo}><h2>{grupo.grupo}</h2>{grupo.itens.map(item => <button key={item.id} type="button" aria-current={secao === item.id ? 'page' : undefined} onClick={() => onMudarSecao(item.id)}><item.icone size={17} strokeWidth={1.8} />{item.nome}{item.id === 'atualizacoes' && atualizacoes.disponivel && <span className="qh-settings-update-badge" aria-label="Nova versão disponível">1</span>}</button>)}</section>)}</nav>
+    <section className="qh-settings-content" aria-label={categorias.map(grupo => grupo.itens.find(item => item.id === secao)?.nome).find(Boolean)}>
       {secao === 'perfil' && <Perfil />}
       {secao === 'aparencia' && <><header className="qh-settings-content-heading"><h2>Aparência</h2><p>Escolha o tema da interface. A preferência é aplicada automaticamente.</p></header><div className="qh-settings-themes">{([{ id: 'claro', nome: 'Claro', descricao: 'Superfícies claras', icone: Sun }, { id: 'escuro', nome: 'Escuro', descricao: 'Superfícies escuras', icone: Moon }, { id: 'automatico', nome: 'Sistema', descricao: 'Acompanha o dispositivo', icone: Monitor }] as const).map(item => <button key={item.id} type="button" className={`qh-settings-theme-option is-${item.id}`} aria-pressed={tema === item.id} onClick={() => onAlterarTema(item.id)}><span className="qh-settings-theme-preview" aria-hidden="true"><i /><span><b /><b /><b /></span></span><span className="qh-settings-theme-label"><item.icone size={16} /><strong>{item.nome}</strong>{tema === item.id && <Check size={14} />}</span><small>{item.descricao}</small></button>)}</div></>}
-      {secao === 'integracoes' && <Integracoes />}
+      {secao === 'integracoes' && <><GerenciarClientes /><Integracoes /></>}
       {secao === 'atualizacoes' && <Atualizacoes />}
       {secao === 'backup' && <><header className="qh-settings-content-heading"><h2>Backup</h2><p>Cópias dos dados locais e recuperação de uma instalação anterior.</p></header><div className="qh-settings-backup-options"><section className="qh-settings-block"><h3><Download size={16} />Exportar backup</h3><p>Preserve projetos, times, pessoas, sprints e históricos em uma cópia local.</p></section><section className="qh-settings-block"><h3><Upload size={16} />Restaurar backup</h3><p>Recupere uma cópia vinculada ao mesmo e-mail e perfil de acesso.</p></section></div><p className="qh-settings-backup-pending" role="status">Exportação e restauração ainda não estão disponíveis.</p></>}
-      <div hidden={!cadastro}><GerenciarProjetos secao={cadastro ? secao as 'projetos' | 'times' | 'pessoas' : 'projetos'} /></div>
+      {(experiencia === 'qa' || cadastro) && <div hidden={!cadastro}><GerenciarProjetos experiencia={experiencia} secao={cadastro ? secao as 'projetos' | 'times' | 'pessoas' : 'projetos'} /></div>}
     </section></div>
   </div>
 }

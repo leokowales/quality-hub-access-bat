@@ -1,14 +1,14 @@
 {
-  "version": "1.0.0-rc.10",
-  "notes": "﻿QualityHub 1.0.0-rc.10 — Homologação\n\n- Cabeçalho do ROT com logo NTT DATA, texto reposicionado e divisória única; logo SulAmérica removido também do HTML exportado.\n- Distribuição pelo BAT com preparação inicial e atualização pela tela, preservando dados e autorização individual.\n- Desktop mantém seu instalador e atualizador próprios. Modos locais de teste permanecem disponíveis.\n\nCandidata de homologação. Preserve instalações, dados e autorizações existentes; não desinstale para atualizar.\n",
+  "version": "1.0.0-rc.13",
+  "notes": "## Novidades da RC13\n\n- Relatorio Gerencial de Qualidade renovado, com leitura executiva mais compacta e consistente.\n- Nova organizacao visual dos indicadores, evolucao, defeitos, pontos de atencao e governanca.\n- Tabela de acompanhamento por time alinhada ao padrao visual do QualityHub, com filtros e rolagem aprimorados.\n- Registros gerenciais com cadastro, edicao, historico, impacto, decisao solicitada, responsavel e prazo.\n- Melhorias de legibilidade e responsividade para diferentes dimensoes de tela.\n",
   "platforms": {
     "windows-x86_64": {
       "format": "qualityhub-update-v1",
-      "version": "1.0.0-rc.10",
-      "sha256": "0d5d69c0271d224a2929153b76a229f9a44e77d3b4c6a96a7e1dd45f8d22aa17",
-      "size": 23994894,
-      "url": "https://github.com/leokowales/quality-hub-distribution/releases/download/v1.0.0-rc.10/QualityHub-1.0.0-rc.10-windows-x64-setup.exe",
-      "signature": "7YYYR8T6fLz1YdhjF4TUwz4lXoBy/KdSzGt5MCO2Vt9ae7B61+zaxm2wLTpGc8ySy38wcEGuE44DWbtiJj2jDA=="
+      "version": "1.0.0-rc.13",
+      "sha256": "3ea8517aa9f422cee9c58dfaa043a00fc73b943a8e560890cf342b55f0270008",
+      "size": 25017260,
+      "url": "https://github.com/leokowales/quality-hub-distribution/releases/download/v1.0.0-rc.13/QualityHub-1.0.0-rc.13-windows-x64-setup.exe",
+      "signature": "1cCmLSg1uW/yPNwYoiCg1j1V5Kg615RoCf63G5WicAtC7CmAjk0lSNIthgSrxglvghlb2JA9DUqacgSBBzMcCw=="
     }
   }
 }

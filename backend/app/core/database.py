@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 from app.core.storage import data_directory, prepare_data, load_environment
+from app.core.client_context import CLIENT_CONTEXT
 
 
 load_environment()
@@ -25,13 +26,19 @@ class ConexaoFechadaAoSair(sqlite3.Connection):
             self.close()
 
 
-def conectar_banco():
-    DATABASE_PATH.parent.mkdir(
+def caminho_banco():
+    context = CLIENT_CONTEXT.get()
+    return context[1] if context else DATABASE_PATH
+
+
+def conectar_banco(*, principal=False):
+    caminho = DATABASE_PATH if principal else caminho_banco()
+    caminho.parent.mkdir(
         parents=True,
         exist_ok=True,
     )
 
-    conexao = sqlite3.connect(DATABASE_PATH, factory=ConexaoFechadaAoSair)
+    conexao = sqlite3.connect(caminho, factory=ConexaoFechadaAoSair)
     conexao.row_factory = sqlite3.Row
     conexao.execute("PRAGMA foreign_keys = ON")
 
@@ -344,12 +351,59 @@ def _migracao_1(conexao):
 
 
 # Não alterar migrações publicadas: acrescentar a próxima versão nesta sequência.
-MIGRACOES = (_migracao_1,)
+def _migracao_2(conexao):
+    conexao.execute('''CREATE TABLE IF NOT EXISTS clientes (
+        id TEXT PRIMARY KEY, nome TEXT NOT NULL COLLATE NOCASE UNIQUE,
+        criado_em TEXT NOT NULL
+    )''')
+    conexao.execute('INSERT OR IGNORE INTO clientes VALUES (?, ?, ?)', (
+        'principal', 'Cliente principal', datetime.now(timezone.utc).isoformat()))
+
+
+def _migracao_3(conexao):
+    import json
+    from app.core.integration_profile import baseline
+    conexao.execute('''CREATE TABLE IF NOT EXISTS integration_profiles (
+        version INTEGER PRIMARY KEY, config_json TEXT NOT NULL, created_at TEXT NOT NULL
+    )''')
+    conexao.execute('INSERT OR IGNORE INTO integration_profiles (version,config_json,created_at) VALUES (1,?,?)', (
+        json.dumps(baseline(), ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+    columns = {column['name'] for column in conexao.execute('PRAGMA table_info(iteracoes)')}
+    if 'integration_version' not in columns:
+        conexao.execute('ALTER TABLE iteracoes ADD COLUMN integration_version INTEGER NOT NULL DEFAULT 1')
+
+
+def _migracao_4(conexao):
+    columns = {column['name'] for column in conexao.execute('PRAGMA table_info(integration_profiles)')}
+    if 'pattern_id' not in columns:
+        conexao.execute("ALTER TABLE integration_profiles ADD COLUMN pattern_id TEXT NOT NULL DEFAULT 'initial'")
+    if 'revision' not in columns:
+        conexao.execute('ALTER TABLE integration_profiles ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
+        conexao.execute('UPDATE integration_profiles SET revision=version')
+    conexao.execute('''CREATE TABLE IF NOT EXISTS integration_patterns (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, head_version INTEGER NOT NULL,
+        created_at TEXT NOT NULL, FOREIGN KEY(head_version) REFERENCES integration_profiles(version)
+    )''')
+    conexao.execute("INSERT OR IGNORE INTO integration_patterns (id,name,head_version,created_at) VALUES ('initial','Configuração inicial',?,?)",
+                    (conexao.execute('SELECT MAX(version) FROM integration_profiles').fetchone()[0],
+                     datetime.now(timezone.utc).isoformat()))
+
+
+def _migracao_5(conexao):
+    columns = {column['name'] for column in conexao.execute('PRAGMA table_info(integration_patterns)')}
+    if 'layout_json' not in columns:
+        conexao.execute("ALTER TABLE integration_patterns ADD COLUMN layout_json TEXT NOT NULL DEFAULT '{}'")
+    if 'layout_revision' not in columns:
+        conexao.execute('ALTER TABLE integration_patterns ADD COLUMN layout_revision INTEGER NOT NULL DEFAULT 0')
+
+
+MIGRACOES = (_migracao_1, _migracao_2, _migracao_3, _migracao_4, _migracao_5)
 VERSAO_ESQUEMA = len(MIGRACOES)
 
 
 def inicializar_banco():
-    if DATABASE_PATH.resolve() == (data_directory() / 'qualityhub.db').resolve():
+    caminho = caminho_banco()
+    if caminho.resolve() == (data_directory() / 'qualityhub.db').resolve():
         prepare_data()
     with conectar_banco() as conexao:
         versao = conexao.execute('PRAGMA user_version').fetchone()[0]
@@ -360,8 +414,8 @@ def inicializar_banco():
         existente = conexao.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1").fetchone()
         if existente:
             instante = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-            backup = DATABASE_PATH.parent / 'backups' / f'schema-{versao}-{instante}-{uuid4().hex[:8]}.db'
-            criar_backup_banco(DATABASE_PATH, backup)
+            backup = caminho.parent / 'backups' / f'schema-{versao}-{instante}-{uuid4().hex[:8]}.db'
+            criar_backup_banco(caminho, backup)
         # Inclui DDL e a versão na mesma transação: falha desfaz ambos.
         conexao.execute('BEGIN IMMEDIATE')
         versao = conexao.execute('PRAGMA user_version').fetchone()[0]

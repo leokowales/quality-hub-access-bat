@@ -6,7 +6,7 @@ import sqlite3
 from fastapi import HTTPException
 
 from app.core.database import conectar_banco
-from app.services.issue_types import demanda_util, filtrar_snapshot, tipo_ignorado
+from app.services.issue_types import demanda_util, filtrar_snapshot, tipo_canonico_ignorado
 
 
 def agora():
@@ -432,7 +432,7 @@ def consultar_evolucao_diaria(ciclo_id: str):
             resumo = json.loads(registro['resumo_json'])
             if not isinstance(resumo, dict):
                 continue
-            resumo = {k: i for k, i in resumo.items() if isinstance(i, dict) and not tipo_ignorado(i.get('tipo'))}
+            resumo = {k: i for k, i in resumo.items() if isinstance(i, dict) and not tipo_canonico_ignorado(i.get('tipo'))}
             # Cada resumo já registra o escopo aceito naquele instante; não reaplicar exclusões da baseline.
             metricas = [item['testes'] for item in resumo.values()
                         if isinstance(item, dict) and isinstance(item.get('testes'), dict)]
@@ -483,8 +483,8 @@ def consultar_evolucao(ciclo_id: str):
 def _comparar_snapshots(linhas):
     import json
     atual, anterior = json.loads(linhas[0]['resumo_json']), json.loads(linhas[1]['resumo_json'])
-    atual = {k: d for k, d in atual.items() if not tipo_ignorado(d.get('tipo'))}
-    anterior = {k: d for k, d in anterior.items() if not tipo_ignorado(d.get('tipo'))}
+    atual = {k: d for k, d in atual.items() if not tipo_canonico_ignorado(d.get('tipo'))}
+    anterior = {k: d for k, d in anterior.items() if not tipo_canonico_ignorado(d.get('tipo'))}
     mudancas = []
     for chave in sorted(atual.keys() & anterior.keys()):
         a, b = atual[chave], anterior[chave]

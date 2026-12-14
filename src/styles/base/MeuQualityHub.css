@@ -177,6 +177,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   box-sizing: border-box;
   margin-left: 250px;
@@ -478,8 +479,8 @@
 .hub-sidebar,
 .hub-main {
   transition:
-    width 0.22s ease,
-    margin-left 0.22s ease;
+    width 560ms cubic-bezier(.4, 0, .2, 1),
+    margin-left 560ms cubic-bezier(.4, 0, .2, 1);
 }
 
 .hub-brand-identity {

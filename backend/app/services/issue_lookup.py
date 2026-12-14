@@ -1,3 +1,4 @@
+from app.core.integration_profile import active_profile, mapped_fields, mapped_catalog_fields, test_properties, relation_allowed, rule_engine, scope_policy, role_for_name, ancestor_limit
 import re
 from urllib.parse import urlparse
 
@@ -5,7 +6,7 @@ import httpx
 from fastapi import HTTPException
 
 from app.core.credentials import obter_credenciais_jira
-from app.services.extraction import _chave, _formatar_issue
+from app.services.extraction import _chave, _formatar_issue, _tipo
 from app.services.jira_fields import campos_adicionais
 from app.services.issue_types import demanda_util, tipo_ignorado
 from app.services.jira_http import get_jira_com_retry
@@ -58,18 +59,18 @@ async def consultar_demanda_jira_service(
     try:
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
             fields = await get(client, "/rest/api/3/field")
-            sprint_fields = [f for f in fields if f.get("name", "").strip().casefold() == "sprint"]
-            quarter_fields = [f for f in fields if f.get("name", "").strip().casefold() in ("quarter", "trimestre")]
+            sprint_fields = mapped_catalog_fields(fields, 'sprint')
+            quarter_fields = mapped_catalog_fields(fields, 'quarter')
             requested = list(dict.fromkeys([
                 "summary", "status", "issuetype", "priority", "assignee",
                 "created", "updated", "parent", "issuelinks",
                 *campos_adicionais(fields),
                 *[f["id"] for f in sprint_fields + quarter_fields],
             ]))
-            params = {"fields": ",".join(requested), "properties": "assertthat-scenarios"}
+            params = {"fields": ",".join(requested), "properties": test_properties()}
             root = await get(client, f"/rest/api/3/issue/{key}", params)
-            if tipo_ignorado(((root.get('fields') or {}).get('issuetype') or {}).get('name')):
-                raise HTTPException(422, 'Subtarefas e Spikes não fazem parte do acompanhamento.')
+            if tipo_ignorado(((mapped_fields(root)).get('issuetype') or {}).get('name'), ((mapped_fields(root)).get('issuetype') or {}).get('id')):
+                raise HTTPException(422, 'Subtarefas e Spikes não fazem parte do acompanhamento.' if active_profile()['legacy'] else 'Este tipo de item não participa da configuração deste cliente.')
             actual_key = root.get("key") or key
             if apenas_demanda:
                 item = _formatar_issue(
@@ -117,13 +118,20 @@ async def consultar_demanda_jira_service(
             while current_key not in visited:
                 visited.add(current_key)
                 current = issues[current_key]
-                issue_type = ((current.get("fields") or {}).get("issuetype") or {}).get("name", "")
-                if issue_type.strip().casefold() in ("epic", "épico", "epico"):
+                issue_type = ((mapped_fields(current)).get("issuetype") or {}).get("name", "")
+                if not rule_engine() and active_profile()['legacy'] and issue_type.strip().casefold() in ("epic", "épico", "epico"):
                     break
 
-                parent_key = _chave((current.get("fields") or {}).get("parent"))
+                if rule_engine() and role_for_name(_tipo(current)) in scope_policy()['stop_at_roles']:
+                    break
+                parent_key = _chave((mapped_fields(current)).get("parent"))
                 if not parent_key:
                     break
+                if rule_engine() or not active_profile()['legacy']:
+                    if ancestor_limit() is not None and len(visited) > ancestor_limit():
+                        raise HTTPException(422, 'A hierarquia excedeu o limite configurado.')
+                    if not relation_allowed(_tipo(current), 'parent', 'ancestral', meaning='hierarchy'):
+                        break
                 relationships.append({
                     "origem": current_key,
                     "destino": parent_key,
@@ -138,6 +146,8 @@ async def consultar_demanda_jira_service(
                     if parent is None:
                         unresolved.append(parent_key)
                         break
+                    if (rule_engine() or not active_profile()['legacy']) and not relation_allowed(_tipo(current), 'parent', 'ancestral', target_name=_tipo(parent), meaning='hierarchy'):
+                        raise HTTPException(422, 'O tipo do ancestral não corresponde à hierarquia configurada.')
                     canonical = parent.get("key") or parent_key
                     issues[canonical] = parent
                     reasons[canonical] = {"ancestor"}

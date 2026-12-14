@@ -8,4 +8,12 @@ export default defineConfig({
     'import.meta.env.VITE_QUALITYHUB_TEST_CHANNEL': '"1"',
   },
   plugins: [react()],
+  // Only the application is an entry point. Packaging outputs and disposable
+  // browser profiles must not be scanned as additional HTML applications.
+  optimizeDeps: { entries: ['index.html'] },
+  server: {
+    watch: {
+      ignored: ['**/build/**', '**/backend/**', '**/logs/**', '**/modelos/**', '**/.venv/**', '**/desktop/**'],
+    },
+  },
 })

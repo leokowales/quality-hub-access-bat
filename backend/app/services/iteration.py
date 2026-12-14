@@ -1,3 +1,4 @@
+from app.core.integration_profile import mapped_fields, mapped_catalog_fields, jql_field
 from urllib.parse import urlparse
 
 import httpx
@@ -54,12 +55,11 @@ async def consultar_filtros_iteracao_service(project_key: str, team_name: str, s
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
             projeto = await get(client, f"/rest/api/3/project/{project_key}")
             campos = await get(client, "/rest/api/3/field")
-            campo_team = next((c for c in campos if c.get("name", "").strip().casefold() == "team"
-                               and c.get("schema", {}).get("type") == "team"), None)
+            campo_team = next(iter(mapped_catalog_fields(campos, 'team')), None)
             if not campo_team:
                 raise HTTPException(status_code=404, detail="Campo Team não encontrado no Jira.")
-            sprint_fields = [c for c in campos if c.get("name", "").strip().casefold() == "sprint"]
-            quarter_fields = [c for c in campos if c.get("name", "").strip().casefold() in ("quarter", "trimestre")]
+            sprint_fields = mapped_catalog_fields(campos, 'sprint')
+            quarter_fields = mapped_catalog_fields(campos, 'quarter')
             requested = [campo_team["id"]] + [c["id"] for c in sprint_fields + quarter_fields]
             sprint_map, quarter_map, team_ids = {}, {}, set()
             sprint_quarters = {}
@@ -70,8 +70,8 @@ async def consultar_filtros_iteracao_service(project_key: str, team_name: str, s
                 params = {
                     "jql": (
                         f'project = "{project_key}" '
-                        f'AND created >= "{start_date.isoformat()}" '
-                        f'AND created < "{(end_date + timedelta(days=1)).isoformat()}" '
+                        f'AND {jql_field("created", "created")} >= "{start_date.isoformat()}" '
+                        f'AND {jql_field("created", "created")} < "{(end_date + timedelta(days=1)).isoformat()}" '
                         "ORDER BY key ASC"
                     ),
                     "fields": ",".join(dict.fromkeys(requested)),
@@ -81,7 +81,7 @@ async def consultar_filtros_iteracao_service(project_key: str, team_name: str, s
                     params["nextPageToken"] = token_pagina
                 pagina = await get(client, "/rest/api/3/search/jql", params)
                 for issue in pagina.get("issues", []):
-                    fields = issue.get("fields") or {}
+                    fields = mapped_fields(issue)
                     teams = [t for t in _valores(fields.get(campo_team["id"])) if isinstance(t, dict)]
                     matches = [t for t in teams if str(t.get("name", "")).strip().casefold() == team_name.casefold()]
                     if not matches:

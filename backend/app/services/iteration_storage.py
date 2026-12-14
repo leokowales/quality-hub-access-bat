@@ -10,6 +10,7 @@ from app.core.database import conectar_banco
 from app.services.issue_types import filtrar_snapshot
 from app.services.review_governance import decisao_automatica
 from app.services.snapshot_validation import validar_snapshot
+from app.core.integration_profile import active_profile
 
 # Configuração para testes em ambiente de desenvolvimento.
 # False = protege revisões consolidadas.
@@ -130,6 +131,7 @@ def criar_iteracao(
                        VALUES (?, ?, 1, ?, ?)''',
                     (str(uuid4()), iteracao_id, dados_iniciais, agora),
                 )
+            conexao.execute('UPDATE iteracoes SET integration_version=? WHERE id=?', (active_profile()['version'], iteracao_id))
 
     except sqlite3.IntegrityError as erro:
         raise HTTPException(

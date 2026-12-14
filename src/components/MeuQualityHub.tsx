@@ -1,6 +1,7 @@
 import { iniciaisPerfil, usePerfilLocal } from '../services/perfilLocal'
 import GovernancaCockpit from './GovernancaCockpit'
-import QualityHubMark from './QualityHubMark'
+import QualityHubBrandMorph from './QualityHubBrandMorph'
+import SeletorCliente from './SeletorCliente'
 import { useAtualizacoes, VERSAO_ATUAL } from '../services/useAtualizacoes'
 import { useConsultaRecurso } from '../services/useConsultaRecurso'
 import EstadoConsulta from './EstadoConsulta'
@@ -23,8 +24,6 @@ import {
   RotateCcw,
   Settings2,
   ChevronsUpDown,
-  PanelLeftClose,
-  PanelLeftOpen,
 } from 'lucide-react'
 import type { Tema } from '../App'
 import {
@@ -54,6 +53,7 @@ import '../styles/pages/Cockpit.css'
 import '../styles/base/QualityHubSidebar.css'
 
 type MeuQualityHubProps = {
+  experiencia?: 'qa' | 'gestor'
   onSair: () => void
   tema: Tema
   onAlterarTema: (tema: Tema) => void
@@ -77,6 +77,7 @@ const modulos = [
 ]
 
 function MeuQualityHub({
+  experiencia = 'qa',
   onSair,
   tema,
   onAlterarTema,
@@ -94,7 +95,7 @@ function MeuQualityHub({
   const [recarregarResumo, setRecarregarResumo] = useState(0)
   // O shell continua montado ao navegar: revisões podem ter sido consolidadas
   // na Central desde a última visita à home.
-  const consultaResumo = useConsultaRecurso('resumo', consultarSprintAtiva, JSON.stringify([secao, recarregarResumo]))
+  const consultaResumo = useConsultaRecurso(experiencia === 'qa' ? 'resumo' : null, consultarSprintAtiva, JSON.stringify([secao, recarregarResumo]))
   const panorama = consultaResumo.dados
   const carregandoResumo = consultaResumo.status === 'carregando'
   const erroResumo = erroOperacaoResumo ?? consultaResumo.erro
@@ -193,19 +194,42 @@ function MeuQualityHub({
   const [sidebarRecolhida, setSidebarRecolhida] = useState(() => {
     return localStorage.getItem('qualityhub-sidebar-recolhida') === 'true'
   })
+  const [sidebarTextosVisiveis, setSidebarTextosVisiveis] = useState(() => {
+    return localStorage.getItem('qualityhub-sidebar-recolhida') !== 'true'
+  })
+  const sidebarTextosTimerRef = useRef<number | null>(null)
 
   function alternarSidebar() {
-    setSidebarRecolhida(atual => {
-      const novoEstado = !atual
+    if (sidebarTextosTimerRef.current !== null) {
+      window.clearTimeout(sidebarTextosTimerRef.current)
+      sidebarTextosTimerRef.current = null
+    }
 
-      localStorage.setItem(
-        'qualityhub-sidebar-recolhida',
-        String(novoEstado),
-      )
+    const novoEstado = !sidebarRecolhida
+    localStorage.setItem('qualityhub-sidebar-recolhida', String(novoEstado))
 
-      return novoEstado
-    })
+    if (novoEstado) {
+      setSidebarRecolhida(true)
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        setSidebarTextosVisiveis(false)
+        return
+      }
+      sidebarTextosTimerRef.current = window.setTimeout(() => {
+        setSidebarTextosVisiveis(false)
+        sidebarTextosTimerRef.current = null
+      }, 560)
+      return
+    }
+
+    setSidebarRecolhida(false)
+    setSidebarTextosVisiveis(true)
   }
+
+  useEffect(() => () => {
+    if (sidebarTextosTimerRef.current !== null) {
+      window.clearTimeout(sidebarTextosTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (!menuAberto) return
@@ -238,46 +262,15 @@ function MeuQualityHub({
 
   return (
     <div
-      className={`hub-layout ${sidebarRecolhida ? 'hub-layout-collapsed' : ''
+      className={`hub-layout ${sidebarRecolhida ? 'hub-layout-collapsed' : ''} ${sidebarTextosVisiveis ? 'hub-sidebar-text-visible' : ''
         }`}
     >
       <aside className="hub-sidebar">
         <div className="hub-brand">
           <div className="hub-brand-identity">
-            <QualityHubMark size={29} />
-
-            {!sidebarRecolhida && (
-              <div className="hub-brand-text">
-                <strong>
-                  Quality <span className="hub-brand-highlight">Hub</span>
-                </strong>
-                <span>QUALITY INTELLIGENCE</span>
-              </div>
-            )}
+            <QualityHubBrandMorph collapsed={sidebarRecolhida} />
           </div>
 
-          <button
-            type="button"
-            className="hub-sidebar-toggle"
-            onClick={alternarSidebar}
-            aria-label={
-              sidebarRecolhida
-                ? 'Expandir menu lateral'
-                : 'Recolher menu lateral'
-            }
-            aria-expanded={!sidebarRecolhida}
-            title={
-              sidebarRecolhida
-                ? 'Expandir menu'
-                : 'Recolher menu'
-            }
-          >
-            {sidebarRecolhida ? (
-              <PanelLeftOpen size={19} />
-            ) : (
-              <PanelLeftClose size={19} />
-            )}
-          </button>
         </div>
 
         <div className="hub-nav-label">ESPAÇO DE TRABALHO</div>
@@ -305,7 +298,9 @@ function MeuQualityHub({
                 }
               }}
               title={
-                nome === 'Rastreabilidade' && !panorama?.ativa
+                experiencia === 'gestor' && nome === 'Rastreabilidade'
+                  ? 'Rastreabilidade gerencial indisponível'
+                  : nome === 'Rastreabilidade' && !panorama?.ativa
                   ? 'Ative uma sprint para acessar a Rastreabilidade'
                   : !ativo
                   ? `${nome} — Disponível nas próximas etapas`
@@ -342,15 +337,15 @@ function MeuQualityHub({
               >
                 <div className="hub-avatar">{avatarPerfil}</div>
 
-                {!sidebarRecolhida && <div className="hub-user-info">
+                <div className="hub-user-info">
                   <strong>{nomePerfil}</strong>
-                  <span>{perfilLocal?.cargo || 'Quality Hub'}</span>
-                </div>}
+                  <span>{experiencia === 'gestor' ? 'Gestor' : perfilLocal?.cargo || 'Quality Hub'}</span>
+                </div>
 
-                {!sidebarRecolhida && <ChevronsUpDown
+                <ChevronsUpDown
                   className="hub-profile-chevron"
                   size={16}
-                />}
+                />
               </button>
 
               {menuAberto && (
@@ -359,7 +354,7 @@ function MeuQualityHub({
                     <div className="hub-avatar">{avatarPerfil}</div>
                     <div className="hub-user-info">
                       <strong>{nomePerfil}</strong>
-                      <span>{perfilLocal?.cargo || 'Quality Hub'}</span>
+                      <span>{experiencia === 'gestor' ? 'Gestor' : perfilLocal?.cargo || 'Quality Hub'}</span>
                     </div>
                   </div>
 
@@ -390,8 +385,19 @@ function MeuQualityHub({
           </button>
         </div>
       </aside>
+      <button
+        type="button"
+        className="hub-sidebar-toggle hub-sidebar-boundary-toggle"
+        onClick={alternarSidebar}
+        aria-label={sidebarRecolhida ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+        aria-expanded={!sidebarRecolhida}
+        title={sidebarRecolhida ? 'Expandir menu' : 'Recolher menu'}
+      >
+        <span className="hub-sidebar-boundary-arrow" aria-hidden="true" />
+      </button>
 
       <main className={`hub-main${secao === 'rastreabilidade' ? ' hub-main-trace' : ''}`}>
+        {secao === 'rastreabilidade' && <div className="qh-client-bar"><SeletorCliente /></div>}
         {atualizacoes.disponivel && !exibindoAtualizacoes && <div className="hub-update-notice" role="status"><Download size={17} /><div><strong>Nova versão disponível: v{atualizacoes.ultimaVersao?.versao}</strong><span>Confira as novidades do QualityHub.</span></div><button type="button" onClick={() => { fecharMensagemSincronizacao(); onAbrirAtualizacoes?.() }}>Ver atualização <ArrowRight size={13} /></button></div>}
         {secao !== 'rastreabilidade' && secao !== 'projetos' && <header className="hub-header">
           <div>
@@ -405,10 +411,11 @@ function MeuQualityHub({
             </p>
           </div>
 
+          <SeletorCliente />
         </header>}
 
 
-        {secao === 'rastreabilidade' ? panorama?.ativa ? <Rastreabilidade
+        {experiencia === 'gestor' ? children : secao === 'rastreabilidade' ? panorama?.ativa ? <Rastreabilidade
           key={panorama.ativa.id} cicloId={panorama.ativa.id} nome={`${panorama.ativa.project_key} / ${panorama.ativa.team_name} · ${panorama.ativa.sprint_name}`}
           dados={rastroAtual} erro={erroRastro} ocupado={sincronizandoSprint}
           recarregar={() => setVersaoRastro(v => v + 1)} sincronizar={() => void sincronizarDados()}

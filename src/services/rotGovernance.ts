@@ -8,11 +8,12 @@ export type RegistroGovernanca = {
   status: StatusRegistro; abertura: string; fechamento: string | null; versao: number
   criado_em: string; atualizado_em: string
   motivo_bloqueio?: string; herdado?: boolean; editavel?: boolean; excluido_em?: string | null
+  impacto?: string; decisao_solicitada?: string; responsavel?: string; prazo?: string | null; marco_afetado?: string
   dias_em_aberto?: number; quantidade_sprints?: number; sprint_origem?: SprintGovernanca; sprint_atual?: SprintGovernanca
   sprints_acompanhadas?: SprintGovernanca[]; historico?: EventoGovernanca[]
 }
-export type DadosRegistroGovernanca = Pick<RegistroGovernanca, 'tipo' | 'titulo' | 'descricao' | 'status' | 'abertura' | 'fechamento'> & { versao?: number; motivo_bloqueio?: string }
-export type RegistrosGovernanca = { registros: RegistroGovernanca[]; editavel: boolean; projeto?: string; time?: string; sprint?: string; continuidade?: { migrados: number; pendentes: number | null; ambiguo: boolean; motivo: string } | null }
+export type DadosRegistroGovernanca = Pick<RegistroGovernanca, 'tipo' | 'titulo' | 'descricao' | 'status' | 'abertura' | 'fechamento'> & { versao?: number; motivo_bloqueio?: string; impacto?: string; decisao_solicitada?: string; responsavel?: string; prazo?: string | null; marco_afetado?: string }
+export type RegistrosGovernanca = { registros: RegistroGovernanca[]; editavel: boolean; projeto?: string; time?: string; sprint?: string; acompanhamento?: string; continuidade?: { migrados: number; pendentes: number | null; ambiguo: boolean; motivo: string } | null }
 export const TIPOS_REGISTRO: Record<TipoRegistro, string> = { informativo: 'Informativo', ponto_atencao: 'Ponto de aten\u00e7\u00e3o', evolucao_futura: 'Evolu\u00e7\u00e3o futura', governanca: 'Governan\u00e7a' }
 export const STATUS_REGISTRO: Record<StatusRegistro, string> = { pendente: 'Pendente', em_andamento: 'Em andamento', bloqueado: 'Bloqueado', concluido: 'Conclu\u00eddo' }
 async function requisicao<T>(ciclo: string, sufixo = '', metodo = 'GET', dados?: DadosRegistroGovernanca): Promise<T> {
@@ -41,4 +42,4 @@ export function filtrarRegistrosGovernanca(registros: RegistroGovernanca[], filt
     && (!busca || normalizarBuscaRegistro(`${registro.titulo} ${registro.descricao}`).includes(busca)))
 }
 
-export const EVENTOS_GOVERNANCA: Record<string, string> = { criacao: 'Registro criado', importado: 'Registro anterior preservado', migracao: 'Continuidade entre sprints', categoria_alterada: 'Categoria alterada', titulo_alterado: 'T\u00edtulo alterado', descricao_alterada: 'Descri\u00e7\u00e3o alterada', status_alterado: 'Status alterado', bloqueio: 'Bloqueio registrado', bloqueio_atualizado: 'Motivo do bloqueio alterado', desbloqueio: 'Registro desbloqueado', conclusao: 'Registro conclu\u00eddo', reabertura: 'Registro reaberto', conclusao_corrigida: 'Data de conclus\u00e3o corrigida', exclusao: 'Registro exclu\u00eddo da lista operacional' }
+export const EVENTOS_GOVERNANCA: Record<string, string> = { criacao: 'Registro criado', alteracao_gerencial: 'Registro gerencial alterado', importado: 'Registro anterior preservado', migracao: 'Continuidade entre sprints', categoria_alterada: 'Categoria alterada', titulo_alterado: 'T\u00edtulo alterado', descricao_alterada: 'Descri\u00e7\u00e3o alterada', status_alterado: 'Status alterado', bloqueio: 'Bloqueio registrado', bloqueio_atualizado: 'Motivo do bloqueio alterado', desbloqueio: 'Registro desbloqueado', conclusao: 'Registro conclu\u00eddo', reabertura: 'Registro reaberto', conclusao_corrigida: 'Data de conclus\u00e3o corrigida', exclusao: 'Registro exclu\u00eddo da lista operacional' }

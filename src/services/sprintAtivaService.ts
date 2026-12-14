@@ -211,7 +211,7 @@ export async function salvarPeriodoSprint(iteracaoId: string, inicio: string, fi
 }
 
 export type ItemRastreabilidade = {
-  demanda: { key: string; summary: string; issue_type: string; status?: string | null; url?: string | null; parent_key?: string | null }
+  demanda: { key: string; summary: string; source_issue_type?: string | null; issue_type: string; status?: string | null; url?: string | null; parent_key?: string | null }
   estado: string
   manual: boolean
   contextual: boolean

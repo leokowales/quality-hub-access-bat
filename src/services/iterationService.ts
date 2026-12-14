@@ -81,10 +81,11 @@ async function requisitar<T>(
 export async function criarIteracao(
   contexto: ContextoIteracao,
   snapshotInicial: SalvarIteracaoPayload,
+  configuracao?: number,
 ): Promise<IteracaoSalva> {
   return requisitar<IteracaoSalva>('/iterations/with-snapshot', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(configuracao ? { 'X-QualityHub-Configuracao': String(configuracao) } : {}) },
     body: JSON.stringify({
       project_key: contexto.project_key,
       team_name: contexto.team_name,

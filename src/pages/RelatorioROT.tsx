@@ -4,7 +4,7 @@ import GovernancaROT from '../components/GovernancaROT'
 import { consultarRegistrosGovernanca } from '../services/rotGovernance'
 import { montarAtencoesRot } from '../services/rotAttention'
 import { destaqueDefeitos, ordenarSeveridades, corSeveridade, nivelSeveridade, corStatusDefeito, normalizarDefeito } from '../services/rotDefectAnalysis'
-import { Info, Download, ArrowLeft, Eye, ClipboardCheck, ClipboardList, CheckCircle2, XCircle, Clock3, Bug, ChartNoAxesColumnIncreasing, ShieldCheck, TriangleAlert, Tags, MessageSquareText, FileText, Target, Lightbulb, History, Sun, Moon, TrendingUp, TrendingDown, Minus, ChevronUp, RotateCcw } from 'lucide-react'
+import { Info, Download, ArrowLeft, Eye, ClipboardCheck, ClipboardList, CheckCircle2, XCircle, Clock3, Bug, ChartNoAxesColumnIncreasing, ShieldCheck, SlidersHorizontal, TriangleAlert, Tags, MessageSquareText, FileText, Target, Lightbulb, History, Sun, Moon, TrendingUp, TrendingDown, Minus, ChevronUp, RotateCcw } from 'lucide-react'
 import { calcularPrazoSprint, statusExibidoSprint } from '../services/prazoSprint'
 import { useEffect, useRef, useState } from 'react'
 import { calcularSla, formatarTempoUtil, formatarTempoUtilCompacto, minutosSla, rotuloSituacaoSla } from '../services/calculoSla'
@@ -16,6 +16,49 @@ import css from '../styles/pages/RelatorioROT.css?raw'
 import imagemMontanhas from '../assets/rot-montanhas.jpg?url'
 import logoNtt from '../assets/ntt-data.png?url'
 import '../styles/pages/RelatorioROT.css'
+
+type SecaoRot = 'indicadores' | 'analise' | 'resumo' | 'detalhamentos'
+type IndicadorRot = 'cenario' | 'aprovados' | 'falhados' | 'restantes' | 'defeitos' | 'densidade' | 'sla'
+type GrupoIndicadorRot = 'cenarios' | 'bugs'
+type CardRot = 'execucao_status' | 'evolucao_diaria' | 'analise_defeitos' | 'insights' | 'rollover' | 'governanca' | 'visao_geral'
+
+const SECOES_ROT: Record<SecaoRot, string> = {
+  indicadores: 'Indicadores',
+  analise: 'Análise operacional',
+  resumo: 'Rollover, governança e visão geral',
+  detalhamentos: 'Detalhamentos e SLA',
+}
+const ORDEM_SECOES_ROT: SecaoRot[] = ['indicadores', 'analise', 'resumo', 'detalhamentos']
+
+const INDICADORES_CENARIOS: [IndicadorRot, string][] = [
+  ['cenario', 'Cenários de testes'],
+  ['aprovados', 'Aprovados'],
+  ['falhados', 'Falhados'],
+  ['restantes', 'Restantes'],
+]
+
+const INDICADORES_BUGS: [IndicadorRot, string][] = [
+  ['defeitos', 'Defeitos'],
+  ['densidade', 'Densidade'],
+  ['sla', 'SLA dos defeitos'],
+]
+
+const INDICADORES_ROT = [...INDICADORES_CENARIOS, ...INDICADORES_BUGS]
+
+const CARDS_ANALISE: [CardRot, string][] = [
+  ['execucao_status', 'Execução de testes por status'],
+  ['evolucao_diaria', 'Evolução diária da execução'],
+  ['analise_defeitos', 'Análise de defeitos'],
+  ['insights', 'Insights e pontos de atenção'],
+]
+
+const CARDS_RESUMO: [CardRot, string][] = [
+  ['rollover', 'Itens em rollover'],
+  ['governanca', 'Comentários / governança do QA'],
+  ['visao_geral', 'Visão geral da sprint'],
+]
+
+const CARDS_ROT = [...CARDS_ANALISE, ...CARDS_RESUMO]
 
 // Converte recursos locais em data URI para que o HTML funcione sem servidor.
 async function imagemEmDataUri(url: string): Promise<string> {
@@ -310,21 +353,25 @@ function VariacaoKpi({ valor, inverter = false, comparacao }: { valor: number | 
   </span>
 }
 
-function GraficoEvolucao({ pontos }: { pontos: PontoEvolucaoDiaria[] }) {
+function GraficoEvolucao({ pontos, expandido = false }: { pontos: PontoEvolucaoDiaria[]; expandido?: boolean }) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [larguraDesenho, setLarguraDesenho] = useState(800)
+  const alturaDesenho = expandido ? 320 : 228
+  const topoGrafico = expandido ? 38 : 30
+  const baseGrafico = expandido ? 282 : 190
+  const yRotulos = expandido ? 308 : 214
   useEffect(() => {
     const svg = svgRef.current
     if (!svg) return
     const ajustar = () => {
       const { width, height } = svg.getBoundingClientRect()
-      if (width > 0 && height > 0) setLarguraDesenho(width / height * 228)
+      if (width > 0 && height > 0) setLarguraDesenho(width / height * alturaDesenho)
     }
     ajustar()
     const observer = new ResizeObserver(ajustar)
     observer.observe(svg)
     return () => observer.disconnect()
-  }, [pontos.length])
+  }, [alturaDesenho, pontos.length])
   const ordenados = [...pontos].sort((a, b) => a.data.localeCompare(b.data))
   if (!ordenados.length) return <p className="rot-dash-vazio">Aguardando referências diárias da sprint.</p>
   const maximo = Math.max(1, ...ordenados.flatMap(p => [p.aprovados, p.falhados, p.restantes]))
@@ -334,18 +381,18 @@ function GraficoEvolucao({ pontos }: { pontos: PontoEvolucaoDiaria[] }) {
   const x = (i: number) => esquerda + (ordenados.length === 1
     ? (direita - esquerda) / 2
     : i * (direita - esquerda) / (ordenados.length - 1))
-  const y = (v: number) => 190 - (v / teto) * 160
+  const y = (v: number) => baseGrafico - (v / teto) * (baseGrafico - topoGrafico)
   const series = [
     { nome: 'Aprovados', campo: 'aprovados' as const, cor: '#17c784' },
     { nome: 'Restantes', campo: 'restantes' as const, cor: '#3288f6' },
     { nome: 'Falhados', campo: 'falhados' as const, cor: '#f04455' },
   ]
   const areaSerie = (campo: 'aprovados' | 'restantes' | 'falhados') => ordenados.length > 1
-    ? `M ${x(0)} 190 L ${ordenados.map((p, i) => `${x(i)} ${y(p[campo])}`).join(' L ')} L ${x(ordenados.length - 1)} 190 Z`
+    ? `M ${x(0)} ${baseGrafico} L ${ordenados.map((p, i) => `${x(i)} ${y(p[campo])}`).join(' L ')} L ${x(ordenados.length - 1)} ${baseGrafico} Z`
     : null
   return <div className="rot-dash-evolucao">
     <div className="rot-dash-legenda">{series.map(serie => <span key={serie.campo}><i style={{ background: serie.cor }} />{serie.nome}</span>)}</div>
-    <svg ref={svgRef} viewBox={`0 0 ${larguraDesenho} 228`} role="img" aria-label="Evolução diária de aprovados, restantes e falhados" preserveAspectRatio="xMidYMid meet">
+    <svg ref={svgRef} viewBox={`0 0 ${larguraDesenho} ${alturaDesenho}`} role="img" aria-label="Evolução diária de aprovados, restantes e falhados" preserveAspectRatio="xMidYMid meet">
       <defs>
         <linearGradient id="rot-gradiente-aprovados" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#17c784" stopOpacity="0.24" /><stop offset="100%" stopColor="#17c784" stopOpacity="0" /></linearGradient>
         <linearGradient id="rot-gradiente-restantes" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3288f6" stopOpacity="0.13" /><stop offset="100%" stopColor="#3288f6" stopOpacity="0" /></linearGradient>
@@ -364,7 +411,7 @@ function GraficoEvolucao({ pontos }: { pontos: PontoEvolucaoDiaria[] }) {
         // Mantém todos os pontos; limita somente os rótulos para evitar colisões.
         const intervalo = Math.max(1, Math.ceil((ordenados.length - 1) / 6))
         const exibir = ordenados.length <= 7 || i === 0 || i === ordenados.length - 1 || (i % intervalo === 0 && ordenados.length - 1 - i >= intervalo)
-        return exibir ? <text key={p.data} x={x(i)} y="214" textAnchor={i === 0 ? 'start' : i === ordenados.length - 1 ? 'end' : 'middle'} fontSize="16" fill="#617b9d">{dataCurta(p.data).slice(0, 5)}</text> : null
+        return exibir ? <text key={p.data} x={x(i)} y={yRotulos} textAnchor={i === 0 ? 'start' : i === ordenados.length - 1 ? 'end' : 'middle'} fontSize="16" fill="#617b9d">{dataCurta(p.data).slice(0, 5)}</text> : null
       })}
       {ordenados.map((p, i) => <g className="rot-chart-hover" key={`tooltip-${p.data}`} tabIndex={0} aria-label={`${dataCurta(p.data)}: ${p.aprovados} aprovados, ${p.restantes} restantes, ${p.falhados} falhados`}>
         {series.map(serie => <rect key={serie.campo} x={x(i) - 14} y={y(p[serie.campo]) - 14} width="28" height="28" fill="transparent" />)}
@@ -425,6 +472,33 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
   const [abaDefeitos, setAbaDefeitos] = useState('status')
   const [abaInsights, setAbaInsights] = useState('insights')
   const [atencaoAberta, setAtencaoAberta] = useState<string | null>(null)
+  const [composicaoAberta, setComposicaoAberta] = useState(false)
+  const [secoesIncluidas, setSecoesIncluidas] = useState<SecaoRot[]>(['indicadores', 'analise', 'resumo', 'detalhamentos'])
+  const [gruposIndicadoresIncluidos, setGruposIndicadoresIncluidos] = useState<GrupoIndicadorRot[]>(['cenarios', 'bugs'])
+  const [cardsIncluidos, setCardsIncluidos] = useState<CardRot[]>(CARDS_ROT.map(([id]) => id))
+  const relatorioRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!composicaoAberta) return
+    const fecharAoClicarFora = (event: PointerEvent) => {
+      if (!(event.target as Element).closest?.('.rot-composition-anchor')) setComposicaoAberta(false)
+    }
+    const fecharComEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setComposicaoAberta(false)
+    }
+    document.addEventListener('pointerdown', fecharAoClicarFora)
+    document.addEventListener('keydown', fecharComEscape)
+    return () => {
+      document.removeEventListener('pointerdown', fecharAoClicarFora)
+      document.removeEventListener('keydown', fecharComEscape)
+    }
+  }, [composicaoAberta])
+  const alternarSecao = (secao: SecaoRot) => setSecoesIncluidas(atual =>
+    atual.includes(secao) ? atual.filter(item => item !== secao) : [...atual, secao])
+  const alternarGrupoIndicador = (grupo: GrupoIndicadorRot) => setGruposIndicadoresIncluidos(atual =>
+    atual.includes(grupo) ? atual.filter(item => item !== grupo) : [...atual, grupo])
+  const indicadoresIncluidos = gruposIndicadoresIncluidos.flatMap(grupo => grupo === 'cenarios' ? INDICADORES_CENARIOS.map(([id]) => id) : INDICADORES_BUGS.map(([id]) => id))
+  const alternarCard = (card: CardRot) => setCardsIncluidos(atual =>
+    atual.includes(card) ? atual.filter(item => item !== card) : [...atual, card])
   const itensRollover = d.rollover?.itens ?? []
   const abrirRollover = (event: React.MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault()
@@ -515,7 +589,7 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
     sla[nome]++
   }
   const exportar = async () => {
-    const conteudoOriginal = document.getElementById('rot-relatorio-conteudo')?.outerHTML
+    const conteudoOriginal = relatorioRef.current?.outerHTML
     if (!conteudoOriginal) return
     try {
       const [conteudo, fundoMontanhas] = await Promise.all([
@@ -622,8 +696,19 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
     { id: 'severidade', titulo: 'Severidade', icone: ChartNoAxesColumnIncreasing, dados: d.defeitos.por_prioridade, cores: ['#f04455', '#ffae32', '#4c8cf5', '#80b8ff', '#b6c3d3'], destaque: 'Severidade mais frequente' },
     { id: 'relator', titulo: 'Relator', icone: ClipboardCheck, dados: Object.fromEntries(relatoresOrdenados), cores: CORES_CAUSA, destaque: 'Relator com mais defeitos' },
   ]
-  return <div className="rot-overlay" data-theme={temaRot}><div className="rot-toolbar"><strong><FileText size={18} strokeWidth={1.8} aria-hidden="true" />Pré-visualização <span>ROT</span></strong><div><button className="rot-theme-button" type="button" onClick={() => { const next = temaRot === 'dark' ? 'light' : 'dark'; setTemaRot(next) }} aria-label={temaRot === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'} title={temaRot === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'}>{temaRot === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</button><button type="button" onClick={exportar} disabled={consultaFuncoesRelatores.status === 'carregando'}><Download size={15} strokeWidth={1.8} aria-hidden="true" />Exportar HTML</button><button type="button" onClick={fechar}><ArrowLeft size={15} strokeWidth={1.8} aria-hidden="true" />Voltar à sprint</button></div></div>
-    <main className="rot-report" id="rot-relatorio-conteudo">
+  return <div className="rot-overlay" data-theme={temaRot}><div className="rot-toolbar"><strong><FileText size={18} strokeWidth={1.8} aria-hidden="true" />Pré-visualização <span>ROT</span></strong><div><button className="rot-theme-button" type="button" onClick={() => { const next = temaRot === 'dark' ? 'light' : 'dark'; setTemaRot(next) }} aria-label={temaRot === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'} title={temaRot === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'}>{temaRot === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</button><span className="rot-composition-anchor"><button type="button" onClick={() => setComposicaoAberta(aberta => !aberta)} aria-expanded={composicaoAberta} aria-controls="rot-composicao"><SlidersHorizontal size={15} strokeWidth={1.8} aria-hidden="true" />Composição</button>{composicaoAberta && <section className="rot-composition" id="rot-composicao" aria-label="Composição do relatório">
+      <div className="rot-composition-heading"><h2>Composição da prévia</h2><p>Marque o que deseja mostrar no relatório e no HTML exportado.</p></div>
+      <div className="rot-composition-list">{ORDEM_SECOES_ROT.map(secao => <div className="rot-composition-group" key={secao}>
+        <label className="rot-composition-section"><input type="checkbox" checked={secoesIncluidas.includes(secao)} onChange={() => alternarSecao(secao)} /><strong>{SECOES_ROT[secao]}</strong></label>
+        {secao === 'indicadores' && <div className="rot-composition-indicators" aria-label="Indicadores exibidos">
+          <label><input type="checkbox" checked={gruposIndicadoresIncluidos.includes('cenarios')} onChange={() => alternarGrupoIndicador('cenarios')} /><span><strong>Cenários</strong><small>Cenários de testes, aprovados, falhados e restantes</small></span></label>
+          <label><input type="checkbox" checked={gruposIndicadoresIncluidos.includes('bugs')} onChange={() => alternarGrupoIndicador('bugs')} /><span><strong>Bugs</strong><small>Defeitos, densidade e SLA dos defeitos</small></span></label>
+        </div>}
+        {secao === 'analise' && <div className="rot-composition-cards" aria-label="Cards de análise exibidos">{CARDS_ANALISE.map(([id, label]) => <label key={id}><input type="checkbox" checked={cardsIncluidos.includes(id)} onChange={() => alternarCard(id)} />{label}</label>)}</div>}
+        {secao === 'resumo' && <div className="rot-composition-cards" aria-label="Cards de resumo exibidos">{CARDS_RESUMO.map(([id, label]) => <label key={id}><input type="checkbox" checked={cardsIncluidos.includes(id)} onChange={() => alternarCard(id)} />{label}</label>)}</div>}
+      </div>)}</div>
+    </section>}</span><button type="button" onClick={exportar} disabled={consultaFuncoesRelatores.status === 'carregando'}><Download size={15} strokeWidth={1.8} aria-hidden="true" />Exportar HTML</button><button type="button" onClick={fechar}><ArrowLeft size={15} strokeWidth={1.8} aria-hidden="true" />Voltar à sprint</button></div></div>
+    <main ref={relatorioRef} className="rot-report" id="rot-relatorio-conteudo">
       <header className="rot-hero rot-hero-horizontal">
         <div className="rot-hero-identidades">
           <div className="rot-logo-slot rot-logo-ntt">{logoNtt ? <img data-rot-logo="ntt" src={logoNtt} alt="NTT DATA" /> : <span className="rot-logo-fallback">NTT DATA</span>}</div>
@@ -642,8 +727,8 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
       </header>
 
       <div className="rot-executive-panel">
-        <section className="rot-kpis" aria-label="Indicadores executivos da sprint">
-          <article className="rot-kpi rot-kpi-cenario">
+        {secoesIncluidas.includes('indicadores') && <section className={`rot-kpis${indicadoresIncluidos.length < INDICADORES_ROT.length ? ' rot-kpis-personalized' : ''}`} aria-label="Indicadores da sprint" data-rot-section="indicadores">
+          {indicadoresIncluidos.includes('cenario') && <article className="rot-kpi rot-kpi-cenario">
             <div className="rot-kpi-icon" aria-hidden="true"><IconeRot nome="cenario" /></div>
             <div className="rot-kpi-conteudo"><small>Cenário de testes</small><div className="rot-kpi-value-row"><strong>{fmt(d.execucao.total)}</strong><VariacaoKpi valor={variacao('total')} comparacao={comparacaoKpi} /></div><span className="rot-kpi-detalhe">Total de testes</span></div>
             <div className="rot-kpi-execucao">
@@ -652,8 +737,8 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
               </div>
               <span>Execução</span>
             </div>
-          </article>
-          {indicadoresExecutivos.map(item => (
+          </article>}
+          {indicadoresExecutivos.filter(item => indicadoresIncluidos.includes(item.tipo as IndicadorRot)).map(item => (
             <article
               className={`rot-kpi rot-kpi-${item.tipo}`}
               key={item.tipo}
@@ -679,7 +764,7 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
               </div>
             </article>
           ))}
-          <article className={`rot-kpi rot-kpi-densidade rot-densidade-${estadoDensidadeRot}`}>
+          {indicadoresIncluidos.includes('densidade') && <article className={`rot-kpi rot-kpi-densidade rot-densidade-${estadoDensidadeRot}`}>
             <div className="rot-kpi-icon" aria-hidden="true"><IconeRot nome="densidade" /></div>
             <div className="rot-kpi-conteudo"><small>Densidade</small><strong>{densidadeRot === null ? '—' : `${densidadeRot.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`}</strong><span className="rot-kpi-detalhe">{densidadeRot === null ? 'Sem cenários executados' : `${fmt(d.defeitos.originados)} defeitos / ${fmt(executadosDensidade)} executados`}</span></div>
             <span className="rot-density-info" tabIndex={0} role="button" aria-label="Entenda o cálculo e as faixas de densidade" aria-describedby="rot-density-tooltip"><Info size={13} strokeWidth={1.8} aria-hidden="true" />
@@ -691,8 +776,8 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
                 <span>São referências operacionais e não determinam, isoladamente, a qualidade do produto.</span>
               </span>
             </span>
-          </article>
-          <article className="rot-kpi rot-kpi-sla">
+          </article>}
+          {indicadoresIncluidos.includes('sla') && <article className="rot-kpi rot-kpi-sla">
             <div className="rot-kpi-icon" aria-hidden="true"><IconeRot nome="sla" /></div>
             <div className="rot-kpi-conteudo"><small>SLA dos defeitos</small><strong>{percentualSla === null ? '—' : `${percentualSla.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`}</strong><span className="rot-kpi-detalhe">{percentualSla === null ? 'Sem dados classificados' : `${sla['Dentro do prazo']} de ${totalSlaClassificado} dentro do prazo`}</span></div>
             <a className="rot-sla-eye" href="#rot-sla-detalhes" data-rot-sla-trigger aria-label="Ver detalhes do SLA dos defeitos" title="Ver defeitos e SLA" onClick={event => {
@@ -700,12 +785,12 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
               const painel = document.getElementById('rot-sla-detalhes') as HTMLDetailsElement | null
               if (painel) { painel.open = true; painel.scrollIntoView({ block: 'start', behavior: 'smooth' }) }
             }}><Eye size={16} strokeWidth={1.8} aria-hidden="true" /></a>
-          </article>
+          </article>}
 
-        </section>
-        <div className="rot-main-layout">
-        <section className="rot-dash-grid" aria-label="Dashboards de análise operacional">
-          <article className="rot-panel rot-dash-card rot-status-panel">
+        </section>}
+        {secoesIncluidas.includes('analise') && <div className={`rot-main-layout${CARDS_ANALISE.some(([id]) => !cardsIncluidos.includes(id)) ? ' rot-main-layout-personalized' : ''}`} data-rot-section="analise">
+        {(cardsIncluidos.includes('execucao_status') || cardsIncluidos.includes('evolucao_diaria')) && <section className="rot-dash-grid" aria-label="Dashboards de análise operacional">
+          {cardsIncluidos.includes('execucao_status') && <article className="rot-panel rot-dash-card rot-status-panel">
             <div className="rot-dash-cabecalho"><IconeDashboard tipo="status" /><div><h3>Execução de testes por status</h3><p>Distribuição dos testes por resultado</p></div><div className="rot-dash-total"><small>Total de testes</small><b>{fmt(d.execucao.total)}</b></div></div>
             <div className="rot-dash-status"><div className="rot-status-columns" aria-hidden="true"><span>Status</span><span>Quantidade</span><span>Participação</span></div>{([
               ['Aprovados', d.execucao.passed, '#18c987'],
@@ -713,14 +798,14 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
               ['Em andamento', d.execucao.in_progress, '#3b82f6'],
               ['Falhados', d.execucao.failed, '#f04455'],
             ] as const).map(([nome, valor, cor]) => <div className="rot-dash-status-linha" key={nome}><span className="rot-status-label"><i style={{ background: cor }} aria-hidden="true" />{nome}</span><div className="rot-dash-trilho"><i style={{ width: `${d.execucao.total ? valor / d.execucao.total * 100 : 0}%`, background: cor }} /></div><b>{fmt(valor)}</b><small>{d.execucao.total ? (valor / d.execucao.total * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '0,0'}%</small></div>)}</div>
-          </article>
-          <article className="rot-panel rot-dash-card">
+          </article>}
+          {cardsIncluidos.includes('evolucao_diaria') && <article className="rot-panel rot-dash-card">
             <div className="rot-dash-cabecalho rot-dash-cabecalho-evolucao"><IconeDashboard tipo="evolucao" /><div><h3>Evolução diária da execução {MOCK_EVOLUCAO_ROT && <span className="rot-dash-demo">DEMONSTRAÇÃO</span>}</h3><p>Progresso dos testes ao longo da sprint</p></div><div className={`rot-dash-delta ${deltaAprovados === null ? "indisponivel" : deltaAprovados > 0 ? "positivo" : deltaAprovados < 0 ? "negativo" : "neutro"}`}><strong className="rot-chart-delta-value">{deltaAprovados === null ? '—' : deltaAprovados === 0 ? 'Sem alteração' : <>{`${deltaAprovados > 0 ? '+' : ''}${fmt(deltaAprovados)}`}{deltaAprovados > 0 ? <TrendingUp size={13} strokeWidth={1.8} aria-hidden="true" /> : <TrendingDown size={13} strokeWidth={1.8} aria-hidden="true" />}</>}</strong><small>{deltaAprovados === null ? "Sem comparação disponível" : "Aprovados desde o registro anterior"}</small></div></div>
-            <GraficoEvolucao pontos={pontosGrafico} />
-          </article>
+            <GraficoEvolucao pontos={pontosGrafico} expandido={!cardsIncluidos.includes('analise_defeitos')} />
+          </article>}
 
-        </section>
-        <section className="rot-panel rot-defect-analysis" data-rot-defect-analysis aria-labelledby="rot-defect-title">
+        </section>}
+        {cardsIncluidos.includes('analise_defeitos') && <section className="rot-panel rot-defect-analysis" data-rot-defect-analysis aria-labelledby="rot-defect-title">
           <div className="rot-defect-header">
             <div className="rot-defect-heading"><Bug size={20} strokeWidth={1.8} aria-hidden="true" /><div><h3 id="rot-defect-title">Análise de defeitos</h3><p>Total e distribuição dos defeitos em diferentes visões.</p></div></div>
             <div className="rot-defect-tabs" role="tablist" aria-label="Visões dos defeitos">
@@ -744,8 +829,8 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
               <GraficoCausas causas={aba.dados} rotulo="Defeitos" cores={aba.cores} titulo={aba.titulo} severidade={aba.id === 'severidade'} status={aba.id === 'status'} />
             </div>
           })}
-        </section>
-          <article className="rot-panel rot-insights rot-insights-sidebar" data-rot-insights aria-labelledby="rot-insights-title"><h3 id="rot-insights-title"><IconeRot nome="insights" /> Insights e pontos de atenção</h3>
+        </section>}
+          {cardsIncluidos.includes('insights') && <article className="rot-panel rot-insights rot-insights-sidebar" data-rot-insights aria-labelledby="rot-insights-title"><h3 id="rot-insights-title"><IconeRot nome="insights" /> Insights e pontos de atenção</h3>
             <div className="rot-defect-tabs rot-insight-tabs" role="tablist" aria-label="Insights e pontos de atenção">
               {([{ id: 'insights', titulo: 'Insights (6)', icone: Lightbulb }, { id: 'atencao', titulo: `Pontos de atenção (${gruposAtencao.length})`, icone: Target }]).map((aba, indice, abas) => <button key={aba.id} type="button" role="tab" id={`rot-insight-tab-${aba.id}`} aria-controls={`rot-insight-panel-${aba.id}`} aria-selected={abaInsights === aba.id} tabIndex={abaInsights === aba.id ? 0 : -1} data-rot-insight-tab={aba.id} onClick={() => setAbaInsights(aba.id)} onKeyDown={event => {
                 if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -772,10 +857,10 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
               {fonteAtencoes && gruposAtencao.length === 0 && <p className="rot-attention-placeholder">Nenhum ponto de atenção identificado nos dados disponíveis.</p>}
 
             </div>
-          </article>
-        </div>
-        <section className="rot-summary-grid">
-          <article className="rot-panel rot-rollover"><h3><IconeRot nome="rollover" /> Itens em rollover</h3>
+          </article>}
+        </div>}
+        {secoesIncluidas.includes('resumo') && <section className={`rot-summary-grid${CARDS_RESUMO.some(([id]) => !cardsIncluidos.includes(id)) ? ' rot-summary-grid-personalized' : ''}`} data-rot-section="resumo">
+          {cardsIncluidos.includes('rollover') && <article className="rot-panel rot-rollover"><h3><IconeRot nome="rollover" /> Itens em rollover</h3>
             <div className="rot-rollover-preview">
               {itensRollover.length > 0 ? <>
                 <p className="rot-rollover-counts">{itensRollover.filter(item => item.tipo !== 'TP').length} Bugs/Sub-bugs <span>·</span> {itensRollover.filter(item => item.tipo === 'TP').length} TPs</p>
@@ -783,21 +868,22 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
               </> : <div className="rot-rollover-no-items"><Clock3 size={20} strokeWidth={1.8} aria-hidden="true" /><strong>{d.rollover ? 'Nenhum item em rollover' : 'Dados de rollover indisponíveis'}</strong><span>{d.rollover ? 'Nenhum Bug/Sub-bug ou TP pendente com origem fora da sprint atual ou desconhecida.' : 'Recarregue os indicadores para consultar os itens.'}</span></div>}
             </div>
             <a className="rot-rollover-more" href="#rot-rollover-detalhes" data-rot-rollover-trigger onClick={abrirRollover}>Ver todos ({itensRollover.length})<ChevronUp size={13} strokeWidth={1.8} aria-hidden="true" /></a>
-          </article>
-          <article className="rot-panel rot-governance"><h3><IconeRot nome="comentarios" /> Comentários / governança do QA</h3>
+          </article>}
+          {cardsIncluidos.includes('governanca') && <article className="rot-panel rot-governance"><h3><IconeRot nome="comentarios" /> Comentários / governança do QA</h3>
             <ResumoGovernancaROT registros={consultaGovernanca.dados?.registros ?? []} notas={notas} status={consultaGovernanca.status} abrir={abrirGovernanca} />
-          </article>
+          </article>}
 
-          <article className="rot-panel rot-sprint-summary"><h3><IconeRot nome="resumo" /> Visão geral da sprint</h3><dl>{[
+          {cardsIncluidos.includes('visao_geral') && <article className="rot-panel rot-sprint-summary"><h3><IconeRot nome="resumo" /> Visão geral da sprint</h3><dl>{[
             ['Início da sprint', dataCurta(periodo?.inicio ?? null)],
             ['Previsão de término', dataCurta(periodo?.fim ?? null)],
             ['Test Plans vinculados', fmt(d.escopo.test_plans)],
             ['Histórias no escopo', fmt(d.escopo.historias)],
             ['Histórias com Test Plan', fmt(d.cobertura.historias_com_plano)],
             ['Última sincronização', data(d.contexto.atualizado_em ?? d.contexto.consolidada_em)],
-          ].map(([nome, valor]) => <div key={nome}><dt>{nome}</dt><dd>{valor}</dd></div>)}</dl></article>
-        </section>
-        <details name="rot-detalhamento" className="rot-panel rot-rollover-details rot-governance-details rot-compact-details" id="rot-governance-detalhes">
+          ].map(([nome, valor]) => <div key={nome}><dt>{nome}</dt><dd>{valor}</dd></div>)}</dl></article>}
+        </section>}
+        {secoesIncluidas.includes('detalhamentos') && <>
+        <details name="rot-detalhamento" className="rot-panel rot-rollover-details rot-governance-details rot-compact-details" id="rot-governance-detalhes" data-rot-section="detalhamentos">
           <summary><MessageSquareText size={18} strokeWidth={1.8} aria-hidden="true" /><strong>Comentários / Governança do QA</strong><span>{consultaGovernanca.dados?.registros.length ?? 0} registros</span><small>Ocultar<ChevronUp size={16} strokeWidth={1.8} aria-hidden="true" /></small></summary>
           <GovernancaROT cicloId={sprint.id} consulta={consultaGovernanca} somenteLeitura />
           {notas.length > 0 && <section className="rot-governance-legacy"><h4>Comentários anteriores do relatório</h4>{notas.map(nota => <p className="rot-note" key={nota.id}><strong>{nota.issue_key} · </strong>{nota.texto}</p>)}</section>}
@@ -843,7 +929,8 @@ export default function RelatorioROT({ sprint, indicadores: d, atencoes, fechar 
           </nav>}
         </details>
         {avisos.length > 0 && <aside className="rot-panel"><h3>Ressalvas de disponibilidade</h3>{avisos.map(x => <p key={x}>{x}</p>)}</aside>}
-        <footer className="rot-footer">QualityHub · Relatório estático com dados disponíveis no momento da geração. Sem atualização automática.</footer>
+        </>}
+        <footer className="rot-footer" style={{ order: 99 }}>QualityHub · Relatório estático com dados disponíveis no momento da geração. Sem atualização automática.</footer>
       </div>
     </main>
   </div>

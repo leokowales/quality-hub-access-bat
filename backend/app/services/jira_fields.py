@@ -19,14 +19,15 @@ CUSTOM_FIELDS = {
 }
 
 STANDARD_FIELDS = ("reporter", "resolutiondate", "labels")
+from app.core.integration_profile import active_profile, mapped_fields
 
 
 def campos_adicionais(catalogo):
     """Solicita somente campos que realmente existem no catálogo Jira."""
     disponiveis = {campo.get("id") for campo in catalogo}
     return [
-        campo for campo in (*STANDARD_FIELDS, *CUSTOM_FIELDS.values())
-        if campo in disponiveis
+        campo for campo in active_profile()['fields'].values()
+        if campo and campo in disponiveis
     ]
 
 
@@ -49,14 +50,22 @@ def _normalizar(valor):
 
 def detalhes_jira(issue):
     """Retorna metadados adicionais, sem inferir obrigatoriedade ou completude."""
-    fields = issue.get("fields") or {}
+    fields = mapped_fields(issue)
     return {
         "reporter": (fields.get("reporter") or {}).get("displayName"),
         "reporter_account_id": (fields.get("reporter") or {}).get("accountId"),
         "resolved": fields.get("resolutiondate"),
         "categories": fields.get("labels") or [],
+        "description": fields.get("description"),
+        "due_date": fields.get("duedate"),
+        "jira_field_mappings": {
+            **{nome: bool(active_profile()['fields'].get(nome)) for nome in CUSTOM_FIELDS},
+            "description": True,
+            "due_date": True,
+            "start_date": False,
+        },
         "jira_fields": {
-            nome: _normalizar(fields.get(campo_id))
-            for nome, campo_id in CUSTOM_FIELDS.items()
+            nome: _normalizar(fields.get(active_profile()['fields'].get(nome)))
+            for nome in CUSTOM_FIELDS
         },
     }

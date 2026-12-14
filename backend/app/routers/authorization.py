@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Request, Depends
 from pydantic import BaseModel, Field
 
 from app.core import installation_access
-from app.core.sessions import (SESSION_SECONDS, bearer_token, create_session, require_qa,
+from app.core.sessions import (SESSION_SECONDS, bearer_token, create_session, require_supported_profile,
                                require_session, revoke_session)
 
 from app.core.authorization import (
@@ -89,7 +89,7 @@ def salvar_perfil(payload: LocalProfile):
 
 def _authorization_or_error():
     try:
-        return require_qa(read_authorization())
+        return require_supported_profile(read_authorization())
     except AuthorizationError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
 
@@ -104,11 +104,20 @@ def _local_user():
 @router.get("/status", response_model=AuthorizationStatus)
 def status(request: Request):
     try:
-        authorization = require_qa(read_authorization())
+        authorization = require_supported_profile(read_authorization())
     except AuthorizationError as error:
         revoke_session(bearer_token(request))
         return AuthorizationStatus(valid=False, detail=str(error))
     user = _local_user()
+    if user and (user['email'] != authorization.email or user['profile'] != authorization.profile):
+        revoke_session(bearer_token(request))
+        return AuthorizationStatus(
+            valid=False, has_local_user=True, email=authorization.email, profile=authorization.profile,
+            detail=('Esta autorização pertence a outro e-mail ou perfil. '
+                    'O banco atual já possui uma conta local. '
+                    'Use uma base separada para o novo acesso ou restaure a autorização da conta existente. '
+                    'Sua conta, senha e dados foram preservados.'),
+        )
     with conectar_banco() as connection:
         has_data = bool(
             connection.execute("SELECT 1 FROM projetos LIMIT 1").fetchone()

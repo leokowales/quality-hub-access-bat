@@ -2152,7 +2152,7 @@ function RevisaoDados({
 
                             <td>
                               <span className={`revisao-badge revisao-badge-tipo ${classeTipoDemanda(demanda.issue_type)}`}>
-                                {demanda.issue_type}
+                                {demanda.source_issue_type ?? demanda.issue_type}
                               </span>
                             </td>
 
@@ -2464,7 +2464,7 @@ function RevisaoDados({
                       <div className="iteracao-detail-title">
                         <h3>{demandaSelecionada.key}</h3>
                         <span className={`revisao-badge revisao-badge-tipo ${classeTipoDemanda(demandaSelecionada.issue_type)}`}>
-                          {demandaSelecionada.issue_type}
+                          {demandaSelecionada.source_issue_type ?? demandaSelecionada.issue_type}
                         </span>
                       </div>
                       <p>{demandaSelecionada.summary}</p>

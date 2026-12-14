@@ -1,3 +1,4 @@
+from app.core.integration_profile import active_profile, mapped_fields, mapped_catalog_fields
 import httpx
 from fastapi import HTTPException
 from app.core.credentials import obter_credenciais_jira
@@ -33,15 +34,7 @@ async def consultar_pessoas_jira_service(project_key: str, team_name: str, team_
                     status_code=502,
                     detail="Não foi possível consultar os campos do Jira.",
                 )
-            campo_team = next(
-                (
-                    campo
-                    for campo in fields_response.json()
-                    if campo.get("name", "").strip().casefold() == "team"
-                    and campo.get("schema", {}).get("type") == "team"
-                ),
-                None,
-            )
+            campo_team = next(iter(mapped_catalog_fields(fields_response.json(), 'team')), None)
             if not campo_team:
                 raise HTTPException(
                     status_code=404,
@@ -56,7 +49,7 @@ async def consultar_pessoas_jira_service(project_key: str, team_name: str, team_
                 params = {
                     "jql": f'project = "{project_key}" ORDER BY key ASC',
                     "maxResults": 100,
-                    "fields": f"{team_field_id},assignee",
+                    "fields": ','.join(dict.fromkeys([team_field_id, active_profile()['fields'].get('assignee') or 'assignee'])),
                 }
                 if next_page_token:
                     params["nextPageToken"] = next_page_token
@@ -82,7 +75,7 @@ async def consultar_pessoas_jira_service(project_key: str, team_name: str, team_
                     )
                 resultado = response.json()
                 for issue in resultado.get("issues", []):
-                    fields = issue.get("fields", {})
+                    fields = mapped_fields(issue)
                     valor_team = fields.get(team_field_id)
                     if not valor_team:
                         continue

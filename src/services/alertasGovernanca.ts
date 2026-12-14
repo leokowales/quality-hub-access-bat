@@ -13,6 +13,8 @@ export type DemandaGovernanca = {
   key: string
   summary: string
   issue_type: string
+  source_issue_type?: string | null
+  qa_required_fields?: string[]
   status: string | null
   parent_key?: string | null
   priority?: string | null
@@ -129,6 +131,8 @@ export function obterAlertasGovernanca(demanda: DemandaGovernanca): AlertaGovern
     resultado.push({ id, titulo, grupo, detalhe })
   }
   const checar = (id: string, titulo: string, grupo: AlertaGovernanca['grupo'], valor: unknown) => {
+    const campo = id.replace(/^campo:|^jira:/, '')
+    if (demanda.qa_required_fields && !demanda.qa_required_fields.includes(campo === 'issue_type' ? 'issuetype' : campo)) return
     if (vazio(valor)) adicionar(id, titulo, grupo, 'Informação não preenchida no Jira.')
   }
 
